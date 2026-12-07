@@ -1,0 +1,41 @@
+name: Build BK Player
+on:
+  workflow_dispatch:
+  push:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc
+
+      - name: Compile
+        shell: msys2 {0}
+        run: |
+          windres bkplayer.rc -O coff -o bkplayer_res.o
+          gcc -O2 -Wall -mwindows -static -o BKPlayer.exe bkplayer.c bkplayer_res.o -lmfplay -lmfplat -lmfreadwrite -lmfuuid -lwinmm -lcomctl32 -lcomdlg32 -lshell32 -lole32 -loleaut32 -lwinhttp -lcrypt32 -luser32 -lgdi32
+
+      - name: Get the VLC engine
+        shell: pwsh
+        run: ./get_vlc.ps1
+
+      - name: Get WebView2Loader.dll
+        shell: pwsh
+        run: ./get_webview2.ps1
+
+      - name: Make installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" BKPlayer_setup.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BKPlayer
+          path: |
+            BKPlayer.exe
+            Output/BKPlayer_Setup.exe
