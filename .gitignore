@@ -1,0 +1,9 @@
+*.part
+*.o
+*.res
+BKPlayer.exe
+Output/
+
+vlc/
+WebView2Loader.dll
+MicrosoftEdgeWebview2Setup.exe
