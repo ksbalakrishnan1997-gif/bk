@@ -1,0 +1,348 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BK Multimedia Player - Tutorial</title><style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#555;--ac:#0b5cad;--bd:#d0d5dc;--sf:#f3f5f8;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#14171c;--fg:#eceff3;--mut:#aab2bd;--ac:#6db3ff;--bd:#343a44;--sf:#1d222a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:18px/1.6 Segoe UI,system-ui,sans-serif}
+a{color:var(--ac)}.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:var(--bg);padding:6px;z-index:9}
+header{padding:16px 24px;border-bottom:1px solid var(--bd)}header h1{margin:0;font-size:1.4rem}header p{margin:2px 0 0;color:var(--mut);font-size:.9rem}
+.wrap{display:flex;gap:24px;max-width:1200px;margin:0 auto;padding:16px 24px}
+nav{flex:0 0 280px;font-size:.92rem}nav ol{list-style:none;margin:0;padding:0}nav a{display:block;padding:5px 8px;border-radius:6px;text-decoration:none}
+nav a[aria-current]{background:var(--ac);color:var(--bg);font-weight:600}nav a:hover{background:var(--sf)}
+main{flex:1;min-width:0}h2{font-size:1.6rem;margin:.2em 0 .6em}h2:focus{outline:none}h3{font-size:1.05rem;color:var(--ac);margin:1.2em 0 .3em;letter-spacing:.03em}
+ul{padding-left:1.3em}li{margin:.25em 0}pre{background:var(--sf);border:1px solid var(--bd);border-radius:8px;padding:10px 14px;overflow-x:auto;font:.9rem/1.5 Consolas,monospace}
+kbd{font:.85em Consolas,monospace;background:var(--sf);border:1px solid var(--bd);border-bottom-width:2px;border-radius:5px;padding:0 5px;white-space:nowrap}
+.pager{display:flex;gap:10px;margin:28px 0}.pager button{font:inherit;padding:8px 18px;border-radius:8px;border:1px solid var(--ac);background:var(--ac);color:var(--bg);cursor:pointer}
+.pager button:disabled{opacity:.4;cursor:default}.pager button:focus-visible,a:focus-visible,h2:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.pager .sp{flex:1}.hint{color:var(--mut);font-size:.85rem}
+@media(max-width:760px){.wrap{flex-direction:column;padding:12px}nav{flex:none}}
+@media print{nav,.pager,header p,.hint{display:none}section[hidden]{display:block!important}section{break-after:page}}
+</style></head><body><a class="skip" href="#main">Skip to the page</a>
+<header><h1>BK Multimedia Player 1.0.1 - Tutorial</h1><p>One topic on each page. Keys: <kbd>Alt+N</kbd> or <kbd>Alt+Right</kbd> next, <kbd>Alt+P</kbd> or <kbd>Alt+Left</kbd> previous.</p></header>
+<div class="wrap"><nav aria-label="Tutorial pages"><ol><li><a href="#p1">Welcome</a></li><li><a href="#p2">The main screen</a></li><li><a href="#p3">Adding music and video</a></li><li><a href="#p4">Playing music and video</a></li><li><a href="#p5">Moving in time, and volume</a></li><li><a href="#p6">The menus</a></li><li><a href="#p7">Audio menu</a></li><li><a href="#p8">Sound Studio: how it works</a></li><li><a href="#p9">Sound Studio: equaliser, reverb, echo, subwoofer</a></li><li><a href="#p10">Sound Studio: more sound pages</a></li><li><a href="#p11">Video menu: screen, speed and picture</a></li><li><a href="#p12">Video menu: tools and options</a></li><li><a href="#p13">Video adjustments and delays (I)</a></li><li><a href="#p14">Subtitles</a></li><li><a href="#p15">Online subtitles</a></li><li><a href="#p16">YouTube: opening and finding videos</a></li><li><a href="#p17">YouTube: controls</a></li><li><a href="#p18">Settings, backup and updates</a></li><li><a href="#p19">All shortcut keys (1): playing and moving</a></li><li><a href="#p20">All shortcut keys (2): sound, video, subtitles</a></li><li><a href="#p21">Tips, and if something does not work</a></li></ol>
+<section id="p1"><h2>Page 1 of 21: Welcome</h2>
+<p>Welcome to BK Multimedia Player 1.0.1</p>
+<p>A fast, light music and video player for Windows, made first for blind and low-vision users. Every feature works from the keyboard, the menus open with Alt like a normal menu bar, and messages are spoken through NVDA or Narrator.</p>
+<p>This guide has one topic on each page. It opens by itself, full size, when the program starts, until you tick "Don't show this tutorial at startup".</p>
+<h3>QUICK START</h3>
+<ul><li>Press <kbd>Ctrl+O</kbd> and choose your songs or videos (or File &gt; Add folder).</li><li>Press <kbd>Enter</kbd> on an item in the list to play it. <kbd>Space</kbd> pauses.</li><li>Left and Right arrows move in time. Up and Down change the volume (<kbd>Tab</kbd> out of the list first).</li><li>Press Alt to open the menus. Press E for the equaliser, T for subtitles, Y for YouTube.</li></ul>
+<h3>MOVING THROUGH THIS GUIDE</h3>
+<ul><li>Next page: <kbd>Alt+N</kbd> or <kbd>Ctrl+Page Down</kbd>.</li><li>Previous page: <kbd>Alt+P</kbd> or <kbd>Ctrl+Page Up</kbd>.</li><li>Jump to any page: <kbd>Alt+G</kbd>, then Up and Down arrows to pick the page.</li><li>Read the text with the arrow keys, Page Up and Page Down.</li><li><kbd>Tab</kbd> and <kbd>Shift+Tab</kbd> move between the text, Previous page, Next page, Skip tutorial, the check box and the page list.</li><li>Skip the tutorial, or close it at any time: Skip tutorial (<kbd>Alt+S</kbd>) or <kbd>Esc</kbd>.</li><li>The last page has a Finish button in place of Next page.</li><li>Do not want it at every start? Tick "Don't show this tutorial at startup" (<kbd>Alt+D</kbd>). It is remembered.</li><li>Open it again at any time: Help &gt; Show tutorial.</li></ul>
+<h3>WHAT IS IN THIS GUIDE</h3>
+<pre>  Pages 2 to 6: the main screen, adding files, playing, moving in time and volume, the menus.
+  Pages 7 to 10: the Audio menu and Sound Studio.
+  Pages 11 to 13: the Video menu and video tools.
+  Pages 14 and 15: subtitles and online subtitles.
+  Pages 16 and 17: YouTube.
+  Page 18: settings, backup and updates.
+  Pages 19 and 20: every shortcut key in one list.
+  Page 21: tips if something does not work.</pre>
+<p>Tip: the shortcut key of every menu item is written at its right in the menu.</p>
+<p class="nav"> <a href="#p2">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p2"><h2>Page 2 of 21: The main screen</h2>
+<h3>THE MAIN SCREEN</h3>
+<p>When music plays, or nothing plays, you see the full screen. Press <kbd>Tab</kbd> to move through it from top to bottom:</p>
+<ul><li>Open files, Add folder, Remove, Clear: manage the song list.</li><li>Shuffle and Repeat all: two check boxes. <kbd>Space</kbd> ticks or unticks them.</li><li>Tutorial and Check updates: two buttons. The first opens this guide, the second looks for a newer version.</li><li>The song list. It holds songs and videos. Up and Down move in it, <kbd>Enter</kbd> plays the item.</li><li>Previous, Play (it says Pause while playing), Stop, Next.</li><li>Sound Studio: opens the sound effects.</li><li>Subtitles: opens the subtitle and reading settings.</li><li>Position slider, with the time shown as played / total.</li><li>Volume slider, with the percent beside it.</li><li>A status line that tells you what is happening.</li></ul>
+<h3>WHEN A VIDEO PLAYS</h3>
+<p>The screen shows only the picture. The buttons and the menu bar are hidden so nothing covers the video.</p>
+<ul><li><kbd>F2</kbd> brings the controls back, and hides them again.</li><li>The <kbd>Applications key</kbd>, <kbd>Shift+F10</kbd> or a right-click opens the menus.</li><li>Double-click the picture, or press F, for full screen.</li></ul>
+<h3>WHEN MUSIC PLAYS</h3>
+<p><kbd>F2</kbd> hides or shows the song list and buttons. The choice is remembered for next time.</p>
+<h3>Keys on this page:</h3>
+<pre>  <kbd>Tab</kbd> / <kbd>Shift+Tab</kbd>: next / previous control
+  <kbd>F2</kbd>: show or hide the controls</pre>
+<p class="nav"><a href="#p1">Previous page</a> <a href="#p3">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p3"><h2>Page 3 of 21: Adding music and video</h2>
+<h3>FILE MENU: ADDING FILES</h3>
+<ul><li>Open files (<kbd>Ctrl+O</kbd>): choose one or more files.</li><li>Add folder: adds every song and video in a folder and all of its subfolders.</li><li>Drag files or folders onto the song list, or onto the program icon.</li><li>Play network stream from the clipboard: copy a stream address first, then choose this item.</li><li>If nothing is playing, the first new file starts by itself.</li></ul>
+<h3>FROM EXPLORER</h3>
+<pre>  Select songs, videos or a folder, press the <kbd>Applications key</kbd> and choose "Play with BK Multimedia Player". The files are sent to the player that is already running, and start playing. Turn this on or off with File &gt; Play with BK Multimedia Player in the Explorer menu.</pre>
+<h3>TAKING FILES OUT</h3>
+<pre>  Select an item and press Remove, or press Clear to empty the whole list.</pre>
+<h3>WHAT IT PLAYS</h3>
+<pre>  Music: MP3, WAV, WMA, M4A, AAC, FLAC, OGG, OPUS, MID, MIDI. The VLC engine adds MKA, APE, WV, AC3, DTS, TTA, AMR, MPC and DSF.
+  Video: MP4, M4V, AVI, WMV, MKV, MOV, MPG, MPEG, 3GP, WEBM, FLV, TS, M2TS, MTS, VOB, OGV, DIVX, ASF, RM, RMVB, <kbd>F4</kbd>V, WTV, MXF.</pre>
+<h3>Keys on this page:</h3>
+<pre>  <kbd>Ctrl+O</kbd>: open files</pre>
+<p class="nav"><a href="#p2">Previous page</a> <a href="#p4">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p4"><h2>Page 4 of 21: Playing music and video</h2>
+<h3>PLAYING</h3>
+<ul><li><kbd>Enter</kbd>, or a double-click, on an item in the list plays it.</li><li><kbd>Space</kbd> pauses and resumes. On a button, <kbd>Space</kbd> presses that button instead.</li><li>S stops.</li><li>N plays the next item.</li><li>P plays the previous item. If the current one has played for more than 3 seconds, P first restarts it.</li><li>Shuffle plays in random order.</li><li>Repeat all goes back to the first item after the last. Without it, playing stops at the end of the list.</li><li>A long item remembers where you stopped and carries on from there next time. Switch this off in Video menu &gt; Continue where I stopped.</li></ul>
+<h3>IMPORTANT: THE LETTER KEYS AND THE SONG LIST</h3>
+<p>When the focus is in the song list, a letter key jumps to the next song that starts with that letter. So the one-letter shortcuts (N, P, S, E, R, T, Y and the others in this guide) work when the focus is NOT in the list. Press <kbd>Tab</kbd> to leave the list. While a video shows only the picture they always work, and the menus always work.</p>
+<h3>Keys on this page:</h3>
+<pre>  <kbd>Enter</kbd>: play the selected item
+  <kbd>Space</kbd>: pause or resume
+  S: stop      N: next      P: previous</pre>
+<p class="nav"><a href="#p3">Previous page</a> <a href="#p5">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p5"><h2>Page 5 of 21: Moving in time, and volume</h2>
+<h3>MOVING IN THE CURRENT SONG OR VIDEO</h3>
+<pre>  Left / Right arrow: back / forward 5 seconds
+  <kbd>Shift+Left</kbd> / <kbd>Shift+Right</kbd>: 10 seconds
+  <kbd>Alt+Left</kbd> / <kbd>Alt+Right</kbd>: 1 minute
+  <kbd>Ctrl+Left</kbd> / <kbd>Ctrl+Right</kbd>: 5 minutes</pre>
+<h3>VOLUME</h3>
+<pre>  Up / Down arrow: louder / quieter by 5
+  In the song list, Up and Down move the selection instead. Press <kbd>Tab</kbd> to leave the list, or use the Volume slider.</pre>
+<h3>THE SLIDERS</h3>
+<pre>  Position slider: Left / Right 5 seconds, Page Up / Page Down 30 seconds.
+  Volume slider: Left / Right 5, Page Up / Page Down 10.
+  When a slider has the focus, its own arrows move it.</pre>
+<h3>SOUND AND PICTURE NOT TOGETHER?</h3>
+<pre>  J: sound earlier (audio delay minus 50 ms)
+  K: sound later (audio delay plus 50 ms)
+  Each press changes it by 50 ms and the player tells you the new value. More about delays on the video pages.</pre>
+<h3>Keys on this page:</h3>
+<pre>  Left, Right, Shift, Alt and Ctrl with Left / Right: move in time
+  Up, Down: volume
+  J, K: audio delay</pre>
+<p class="nav"><a href="#p4">Previous page</a> <a href="#p6">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p6"><h2>Page 6 of 21: The menus</h2>
+<h3>THE MENU BAR: FILE, AUDIO, VIDEO, SUBTITLE, HELP</h3>
+<ul><li>Press Alt, then the underlined letter (F, A, V, S or H). Or press Alt and use the arrow keys.</li><li>The <kbd>Applications key</kbd>, <kbd>Shift+F10</kbd> or a right-click opens one pop-up with all five menus. This is the way in when a video shows only the picture, or in full screen. <kbd>F10</kbd> works there too.</li><li>Every menu item shows its shortcut key at the right.</li></ul>
+<h3>THE MENUS AT A GLANCE</h3>
+<pre>  File: open files, add folder, network stream, Explorer menu, backup, restore, exit.
+  Audio: play and stop, volume, moving in time, delays, Sound Studio effects, shuffle, repeat.
+  Video: full screen, audio tracks, speed, aspect ratio, crop, zoom, rotate, adjustments, snapshot, loop, chapters, options, YouTube, codecs.
+  Subtitle: subtitle window, online subtitles, show, read aloud, delay.
+  Help: show this tutorial, check for updates.</pre>
+<h3>Keys on this page:</h3>
+<pre>  Alt: menu bar
+  <kbd>Applications key</kbd>, <kbd>Shift+F10</kbd>: pop-up menu with all menus
+  <kbd>F10</kbd>: pop-up menu on a video-only screen or in full screen
+  <kbd>Alt+F4</kbd>: close the program</pre>
+<p class="nav"><a href="#p5">Previous page</a> <a href="#p7">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p7"><h2>Page 7 of 21: Audio menu</h2>
+<h3>AUDIO MENU, ITEM BY ITEM</h3>
+<pre>  Show player controls and song list (<kbd>F2</kbd>)
+  Play or Pause (<kbd>Space</kbd>), Stop (S), Next (N), Previous (P)
+  Volume up (Up arrow), Volume down (Down arrow)
+  Back 10 seconds (<kbd>Shift+Left</kbd>), Forward 10 seconds (<kbd>Shift+Right</kbd>)
+  Sound earlier, audio delay minus 50 ms (J)
+  Sound later, audio delay plus 50 ms (K)</pre>
+<h3>SOUND STUDIO ITEMS</h3>
+<pre>  Equaliser (E), Reverb (R), Echo and surround echo (C), Subwoofer (W), Special effects (X), Stereo options (B)
+  More sound effects submenu: Virtualizer 3D (V), Bass boost (L), Amplifier (A), Speaker delay (D), Surround 5.1, 7.1, 9.1 (Z), Sound mastering (M)</pre>
+<h3>PLAY ORDER</h3>
+<pre>  Shuffle and Repeat all. These are the same two check boxes as on the main screen, and are ticked when on.</pre>
+<h3>Keys on this page:</h3>
+<pre>  <kbd>F2</kbd>, <kbd>Space</kbd>, S, N, P, J, K, E, R, C, W, X, B, V, L, A, D, Z, M
+  The next three pages explain each Sound Studio page.</pre>
+<p class="nav"><a href="#p6">Previous page</a> <a href="#p8">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p8"><h2>Page 8 of 21: Sound Studio: how it works</h2>
+<h3>SOUND STUDIO</h3>
+<p>Open it from the Sound Studio button, from the Audio menu, or with a key from the main screen. It is one window with twelve pages. Pick a page in the Effect list (<kbd>Alt+E</kbd>), or open a page straight away with its key:</p>
+<pre>  E Equaliser        R Reverb          C Echo
+  W Subwoofer        X Special effects B Stereo options
+  V Virtualizer 3D   L Bass boost      A Amplifier
+  D Speaker delay    Z Surround        M Sound mastering</pre>
+<h3>EVERY PAGE WORKS THE SAME WAY</h3>
+<ul><li>An "on" check box at the top. <kbd>Space</kbd> turns the effect on or off.</li><li>Sliders. Left and Right make small steps, Page Up and Page Down make big steps. The label before each slider says its name and value.</li><li>A Reset button that puts that page back to its normal values.</li></ul>
+<h3>THE WINDOW</h3>
+<ul><li>The sound keeps playing while the window is open, so you hear each change at once.</li><li>Close it with Close (<kbd>Alt+L</kbd>) or <kbd>Esc</kbd>.</li><li>Your settings are remembered.</li><li>The effects work on music and on video sound. They also work on the sound of the YouTube window: equaliser, bass boost, subwoofer, echo, reverb, amplifier and stereo balance.</li></ul>
+<h3>Keys on this page:</h3>
+<pre>  <kbd>Alt+E</kbd>: choose the page    <kbd>Space</kbd>: on or off
+  Left, Right, Page Up, Page Down: sliders    <kbd>Esc</kbd>: close</pre>
+<p class="nav"><a href="#p7">Previous page</a> <a href="#p9">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p9"><h2>Page 9 of 21: Sound Studio: equaliser, reverb, echo, subwoofer</h2>
+<h3>EQUALISER (E)</h3>
+<ul><li>Equaliser on, and a Preset list with 36 presets, or Custom.</li><li>A Preamp slider, then ten bands: 60 Hz, 170 Hz, 310 Hz, 600 Hz, 1 kHz, 3 kHz, 6 kHz, 12 kHz, 14 kHz and 16 kHz. Each goes from minus 20 to plus 20.</li><li>Reset to flat.</li></ul>
+<h3>REVERB (R)</h3>
+<ul><li>Reverb on. Sliders: Room size, Room width, Wet (the reverb you hear), Dry (the original sound), Damp.</li><li>Reset to VLC default.</li></ul>
+<h3>ECHO AND SURROUND ECHO (C)</h3>
+<ul><li>Echo on, and an Echo preset list: Custom, Slapback, Small room, Large hall, Canyon, Surround ping-pong, Wide surround echo.</li><li>Sliders: Delay in ms, Feedback, Echo level, Original level, Surround spread (how far the echo bounces left and right).</li><li>Reset echo.</li></ul>
+<h3>SUBWOOFER (W)</h3>
+<ul><li>Subwoofer on. Sliders: Crossover in Hz (the highest bass frequency added), Level, Punch.</li><li>Punch adds harmonics, so the bass is also heard on small speakers and headphones.</li><li>Reset subwoofer.</li></ul>
+<h3>Keys on this page:</h3>
+<pre>  E, R, C, W: open these pages</pre>
+<p class="nav"><a href="#p8">Previous page</a> <a href="#p10">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p10"><h2>Page 10 of 21: Sound Studio: more sound pages</h2>
+<h3>SPECIAL EFFECTS (X)</h3>
+<pre>  One effect at a time: Chorus, Flanger, Vibrato, Tremolo, 8D rotating sound, Telephone, Old radio, Underwater, Robot voice. Sliders: Amount and Speed. 8D walks the sound around your head, so use headphones. Telephone and Old radio have no Speed.</pre>
+<h3>STEREO OPTIONS (B)</h3>
+<pre>  Channels: Normal stereo, Mono, Swap left and right, Left channel in both ears, Right channel in both ears, Karaoke (reduces the voice in the centre). Sliders: Stereo width (100 normal, 0 mono, 200 extra wide), Balance (100 is the centre), Headphone crossfeed.</pre>
+<p><strong>VIRTUALIZER 3D (V)</strong> Strength. Makes the sound wider and more around you. Best on headphones.</p>
+<p><strong>BASS BOOST (L)</strong> Level (up to 15 dB) and Frequency in Hz.</p>
+<p><strong>AMPLIFIER (A)</strong> Gain in dB (6 dB is about twice as loud). Tick "Protect from crackling" for a safe limiter.</p>
+<p><strong>SPEAKER DELAY (D)</strong> Delay in ms: the right side plays after the left. "Swap sides automatically" changes the delayed side every "Swap every" ms. Best on headphones.</p>
+<p><strong>SURROUND (Z)</strong> Layout 5.1, 7.1 or 9.1. Sliders: Surround amount, Atmosphere, Centre level, Bass (LFE). Mixed down for two ears, so it works on headphones and speakers.</p>
+<p>SOUND MASTERING (M)  Style: Custom, Balanced, Warm, Bright and clear, Loud. Sliders: Compression, Warmth (bass), Clarity (treble), Loudness.</p>
+<h3>Keys on this page:</h3>
+<pre>  X, B, V, L, A, D, Z, M: open these pages</pre>
+<p class="nav"><a href="#p9">Previous page</a> <a href="#p11">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p11"><h2>Page 11 of 21: Video menu: screen, speed and picture</h2>
+<h3>SCREEN</h3>
+<pre>  Full screen (F). <kbd>Esc</kbd> leaves full screen. Double-click the picture does the same as F.
+  Show controls on screen (<kbd>F2</kbd>).
+  Audio track of the video: a submenu to choose the sound track. <kbd>F3</kbd> is the next audio track, <kbd>Shift+F3</kbd> the previous one.</pre>
+<h3>PLAYBACK SPEED</h3>
+<pre>  [ slower, ] faster, = back to normal. Steps: 0.25x, 0.5x, 0.75x, normal, 1.25x, 1.5x, 2x, 3x, 4x. Also in the menu as Playback speed.</pre>
+<p>PICTURE (menu submenus, VLC engine)</p>
+<pre>  Aspect ratio (Q): Q goes to the next ratio: Default, 16:9, 4:3, 1:1, 16:10, 2.21:1, 2.35:1, 2.39:1, 5:4.
+  Crop: None or one of the same ratios.
+  Zoom: Fit to window, 25%, 50%, 100%, 200%.
+  Deinterlace: Off, Yadif, Yadif double rate, Blend, Bob, Linear, Mean, Discard, X, Phosphor.
+  Rotate and flip: rotate 90, 180 or 270 degrees, flip horizontally, flip vertically, transpose, anti-transpose.</pre>
+<h3>Keys on this page:</h3>
+<pre>  F: full screen    <kbd>Esc</kbd>: leave full screen    <kbd>F2</kbd>: controls
+  <kbd>F3</kbd> / <kbd>Shift+F3</kbd>: next / previous audio track
+  [  ]  =: speed    Q: aspect ratio</pre>
+<p class="nav"><a href="#p10">Previous page</a> <a href="#p12">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p12"><h2>Page 12 of 21: Video menu: tools and options</h2>
+<h3>TOOLS</h3>
+<pre>  Video adjustments and delays (I): opens the adjustments window, see the next page.
+  Take snapshot (<kbd>Shift+S</kbd>): saves the picture in Pictures\BK Multimedia Player\Snapshots.
+  Frame by frame (. period): moves the video one frame forward.
+  A-B loop (U): press once to mark the start (A), again to mark the end (B) and loop between them, a third time to switch the loop off.
+  Next chapter (Page Down), Previous chapter (Page Up): for videos with chapters, on the video-only screen.</pre>
+<p>OPTIONS (check marks)</p>
+<pre>  Hardware decoding: the graphics card helps to play smoothly.
+  Continue where I stopped: long items carry on from where you left them.
+  Always on top: keeps the player above other windows.</pre>
+<h3>MORE</h3>
+<pre>  YouTube (Y): opens the YouTube window, see the YouTube pages.
+  Video codecs: tells you which video types this Windows can decode (H.264, H.265 HEVC, VP9, AV1).</pre>
+<h3>Keys on this page:</h3>
+<pre>  I: adjustments    <kbd>Shift+S</kbd>: snapshot    . : frame by frame    U: A-B loop
+  Page Down / Page Up: chapters    Y: YouTube</pre>
+<p class="nav"><a href="#p11">Previous page</a> <a href="#p13">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p13"><h2>Page 13 of 21: Video adjustments and delays (I)</h2>
+<h3>VIDEO ADJUSTMENTS AND DELAYS WINDOW</h3>
+<p>Press I, or use Video &gt; Video adjustments and delays. The window works while a video plays with the VLC engine. Close it with Close (<kbd>Alt+C</kbd>) or <kbd>Esc</kbd>.</p>
+<ul><li>"Enable the picture adjustments" check box: turns brightness to gamma on or off.</li><li>Eight sliders, each named by the label before it:</li></ul>
+<pre>      Brightness, Contrast, Saturation, Hue, Gamma
+      Playback speed
+      Audio delay
+      Subtitle delay</pre>
+<ul><li>Reset all puts everything back to normal.</li><li>Use Left and Right for small steps, Page Up and Page Down for big steps.</li></ul>
+<p>The same delays can be changed without opening the window:</p>
+<pre>  J / K: audio delay earlier / later (50 ms)
+  G / H: subtitle delay earlier / later (50 ms)</pre>
+<h3>Keys on this page:</h3>
+<pre>  I: open this window    <kbd>Esc</kbd>: close it</pre>
+<p class="nav"><a href="#p12">Previous page</a> <a href="#p14">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p14"><h2>Page 14 of 21: Subtitles</h2>
+<h3>SUBTITLE MENU</h3>
+<pre>  Subtitles (T): opens the "Subtitles and voice" window.
+  Online subtitles (O): searches and downloads subtitles, see the next page.
+  Show subtitles on screen: on or off.
+  Read subtitles aloud: on or off.
+  Subtitles earlier, minus 50 ms (G). Subtitles later, plus 50 ms (H).</pre>
+<h3>SUBTITLES LOAD BY THEMSELVES</h3>
+<ul><li>A subtitle file with the same name as the video (SRT, VTT, ASS, SSA, SUB or SMI), beside the video or in a Subs folder.</li><li>Text subtitles built into MKV, WebM, MP4, M4V, MOV, 3GP and AVI videos.</li></ul>
+<h3>THE SUBTITLES AND VOICE WINDOW</h3>
+<ul><li>Show subtitles on the video screen.</li><li>Read subtitles aloud, with NVDA or with Narrator: choose one.</li><li>Backup voice: its rate, pitch and volume, and "Choose the backup voice". It speaks when NVDA or Narrator, whichever you chose, is not running.</li><li>Test the reading: reads a sample so you can check it.</li><li>Load subtitle file, Remove subtitles, and Online search.</li><li>Close with <kbd>Esc</kbd>.</li></ul>
+<h3>Keys on this page:</h3>
+<pre>  T: subtitle window    O: online subtitles    G / H: subtitle delay</pre>
+<p class="nav"><a href="#p13">Previous page</a> <a href="#p15">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p15"><h2>Page 15 of 21: Online subtitles</h2>
+<h3>ONLINE SUBTITLES (O)</h3>
+<p>Finds and downloads subtitles for the video that is playing, from OpenSubtitles.com. It needs the internet and a free API key.</p>
+<h3>FIRST TIME</h3>
+<ul><li>Press "Get a free API key" and sign up on the page that opens.</li><li>Paste the key into API key.</li><li>A username and password are optional. They raise the daily download limit.</li><li>Press Save account.</li></ul>
+<h3>EVERY TIME</h3>
+<ul><li>Play the video first. Search words are filled in from its name. Edit them if needed.</li><li>Choose the Subtitle language from the list (35 languages).</li><li>Press Search. The Results list shows the matches.</li><li>Move in the list with Up and Down, then press <kbd>Enter</kbd> or "Download selected subtitle". It is loaded for the video at once.</li><li>"Delete the downloaded subtitle for this video" removes it. "Clear all" empties the saved key, username and password.</li><li>Close with <kbd>Esc</kbd>.</li></ul>
+<h3>Keys on this page:</h3>
+<pre>  O: open    <kbd>Enter</kbd> in Search words: search    <kbd>Enter</kbd> in Results: download    <kbd>Esc</kbd>: close</pre>
+<p class="nav"><a href="#p14">Previous page</a> <a href="#p16">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p16"><h2>Page 16 of 21: YouTube: opening and finding videos</h2>
+<p>YOUTUBE (Y, or Video &gt; YouTube)</p>
+<p>Shows the real YouTube website inside the player. It needs the internet and the Microsoft Edge WebView2 Runtime, which the installer adds if it is missing. Sign in with your Google account once; it is remembered.</p>
+<h3>FINDING A VIDEO</h3>
+<ul><li>Search YouTube, or paste a link: the box at the top. <kbd>F6</kbd> or <kbd>Ctrl+L</kbd> goes there from anywhere in the window. Press <kbd>Enter</kbd> to search or open the link.</li><li>Go to page moves the keyboard into the YouTube page itself.</li><li>The list "Suggested videos and results" (<kbd>Alt+U</kbd>) holds suggestions, search results and the home page videos. Up and Down move, <kbd>Enter</kbd> or a double-click plays. It fills again with the suggestions of every new video, and the screen reader says when it is ready.</li></ul>
+<h3>NAVIGATION BUTTONS</h3>
+<pre>  Back, Forward, Home, Reload.</pre>
+<h3>Keys on this page:</h3>
+<pre>  Y: open or bring back YouTube
+  <kbd>F6</kbd> / <kbd>Ctrl+L</kbd>: search box    <kbd>Alt+U</kbd>: suggested videos list
+  <kbd>Enter</kbd>: search, or play the selected video</pre>
+<p class="nav"><a href="#p15">Previous page</a> <a href="#p17">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p17"><h2>Page 17 of 21: YouTube: controls</h2>
+<h3>YOUR OWN CONTROLS</h3>
+<ul><li>Rewind 10s, Play or pause, Fast forward 10s.</li><li>Speed list: 0.25x to 3x. It is remembered for every video.</li><li>Quality list: Auto, 144p, 240p, 360p, 480p, 720p, 1080p, 1440p, 2160p (4K). YouTube uses the nearest one it has.</li><li>Autoplay On or Off (<kbd>Alt+A</kbd>): On goes to the next video by itself. The choice is remembered.</li><li>Hide player controls / Show player controls: hides the YouTube website and leaves only the video. Your own buttons, Speed and Quality stay.</li></ul>
+<h3>MP3 STREAM LINK</h3>
+<pre>  "Get MP3 stream link" looks up a direct audio address for the video you are watching and puts it in the Link text box. "Copy link" copies it. Play the video for a few seconds first if no link is found.</pre>
+<h3>CLOSING</h3>
+<ul><li>Close (keeps playing) or <kbd>Esc</kbd> hides the window. The sound keeps playing. Press Y to bring it back.</li><li>Stop YouTube really stops it and closes it.</li><li>When one of the player's own songs starts, YouTube in the background pauses.</li></ul>
+<h3>Keys on this page:</h3>
+<pre>  <kbd>Esc</kbd>: hide the window (still playing)    Y: bring it back    <kbd>Alt+A</kbd>: autoplay</pre>
+<p class="nav"><a href="#p16">Previous page</a> <a href="#p18">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p18"><h2>Page 18 of 21: Settings, backup and updates</h2>
+<h3>FILE MENU</h3>
+<pre>  Backup all settings: saves all your settings in one backup file (.bkbackup) in a place you choose.
+  Restore settings from a backup: loads such a file. The player asks first, keeps your current settings as settings.before-restore.ini, and restarts itself.
+  Play with BK Multimedia Player in the Explorer menu: ticked when on.
+  Exit: closes the program.</pre>
+<h3>HELP MENU</h3>
+<pre>  Show tutorial: opens this guide, even if you ticked "Don't show this tutorial at startup". The Tutorial button on the main screen does the same.
+  Check for updates: looks for a newer version. The player also checks quietly when it starts, and always asks before it installs anything.</pre>
+<h3>REMEMBERED FOR YOU</h3>
+<pre>  Volume and sound effects, subtitle and voice choices, video options, the YouTube speed, quality and autoplay, and whether the song list and buttons are shown.</pre>
+<h3>ONE WINDOW ONLY</h3>
+<pre>  If the player is already open, starting it again (for example from Explorer) sends the files to the open window.</pre>
+<h3>Keys on this page:</h3>
+<pre>  <kbd>Ctrl+O</kbd>: open files    <kbd>Alt+F4</kbd>: exit</pre>
+<p class="nav"><a href="#p17">Previous page</a> <a href="#p19">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p19"><h2>Page 19 of 21: All shortcut keys (1): playing and moving</h2>
+<h3>PLAYING</h3>
+<pre>  <kbd>Space</kbd> ........ pause or resume
+  S ............ stop
+  N / P ........ next / previous item
+  <kbd>Enter</kbd> ........ play the selected item in the list
+  <kbd>Ctrl+O</kbd> ....... open files</pre>
+<h3>MOVING AND VOLUME</h3>
+<pre>  Left / Right ........... 5 seconds back / forward
+  <kbd>Shift+Left</kbd> / Right ..... 10 seconds
+  <kbd>Alt+Left</kbd> / Right ....... 1 minute
+  <kbd>Ctrl+Left</kbd> / Right ...... 5 minutes
+  Up / Down .............. volume up / down by 5
+  J / K .................. sound earlier / later (50 ms)</pre>
+<h3>SCREEN AND MENUS</h3>
+<pre>  <kbd>F2</kbd> ................... show or hide the controls
+  F .................... full screen, <kbd>Esc</kbd> leaves it
+  Alt .................. the menu bar
+  <kbd>Applications key</kbd>, <kbd>Shift+F10</kbd> ... all menus in one pop-up
+  <kbd>F10</kbd> .................. the same pop-up on a video-only screen or in full screen</pre>
+<h3>REMEMBER</h3>
+<pre>  Letter keys do not work while the focus is in the song list. Press <kbd>Tab</kbd> first.</pre>
+<p class="nav"><a href="#p18">Previous page</a> <a href="#p20">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p20"><h2>Page 20 of 21: All shortcut keys (2): sound, video, subtitles</h2>
+<h3>SOUND STUDIO</h3>
+<pre>  E equaliser, R reverb, C echo, W subwoofer, X special effects, B stereo options
+  V virtualizer 3D, L bass boost, A amplifier, D speaker delay, Z surround, M sound mastering</pre>
+<h3>VIDEO</h3>
+<pre>  [ slower, ] faster, = normal speed
+  Q next aspect ratio
+  I video adjustments and delays
+  U A-B loop (start, end, off)
+  . (period) frame by frame
+  <kbd>Shift+S</kbd> snapshot
+  Page Down / Page Up next / previous chapter (video-only screen)
+  <kbd>F3</kbd> / <kbd>Shift+F3</kbd> next / previous audio track
+  Y YouTube</pre>
+<h3>SUBTITLES</h3>
+<pre>  T subtitles and voice window
+  O online subtitles
+  G / H subtitles earlier / later (50 ms)</pre>
+<h3>IN THIS GUIDE</h3>
+<pre>  <kbd>Alt+N</kbd> or <kbd>Ctrl+Page Down</kbd>: next page    <kbd>Alt+P</kbd> or <kbd>Ctrl+Page Up</kbd>: previous page
+  <kbd>Alt+G</kbd>: go to a page    <kbd>Alt+S</kbd> or <kbd>Esc</kbd>: skip the tutorial    <kbd>Alt+D</kbd>: don't show at startup</pre>
+<h3>IN YOUTUBE</h3>
+<pre>  <kbd>F6</kbd> or <kbd>Ctrl+L</kbd>: search box    <kbd>Alt+U</kbd>: suggested videos    <kbd>Alt+A</kbd>: autoplay    <kbd>Esc</kbd>: hide</pre>
+<p class="nav"><a href="#p19">Previous page</a> <a href="#p21">Next page</a> <a href="#top">Contents</a></p></section>
+<section id="p21"><h2>Page 21 of 21: Tips, and if something does not work</h2>
+<h3>LETTER KEYS DO NOTHING</h3>
+<pre>  The focus is probably in the song list, where a letter jumps to a song. Press <kbd>Tab</kbd> to leave the list. The menus always work.</pre>
+<h3>A VIDEO HAS SOUND BUT NO PICTURE, OR WILL NOT PLAY</h3>
+<pre>  Check Video menu &gt; Video codecs. The VLC engine plays most formats, including MKV, FLV, TS and VOB. Hardware decoding can be switched off in the Video menu.</pre>
+<h3>SPEED, ASPECT RATIO, CROP AND OTHER PICTURE TOOLS DO NOTHING</h3>
+<pre>  They work with the VLC engine.</pre>
+<h3>SUBTITLES ARE NOT READ ALOUD</h3>
+<pre>  Check that Read subtitles aloud is ticked in the Subtitle menu, and that NVDA or Narrator is running. Use Test the reading in the Subtitles window.</pre>
+<h3>YOUTUBE WILL NOT OPEN</h3>
+<pre>  It needs the internet and the Microsoft Edge WebView2 Runtime. If you use the program without the installer, install the runtime from Microsoft.</pre>
+<h3>WINDOWS 11 BLOCKS THE PROGRAM</h3>
+<pre>  Smart App Control may block an unsigned program. Allow it, or install with the installer.</pre>
+<h3>THAT IS EVERYTHING</h3>
+<pre>  Open this guide again with Help &gt; Show tutorial. Enjoy your music and videos.</pre>
+<p class="nav"><a href="#p20">Previous page</a>  <a href="#top">Contents</a></p></section>
+</body></html>
