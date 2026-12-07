@@ -1,7 +1,7 @@
 /*
  * BK Multimedia Player - Windows edition, plain C (Win32 + Media Foundation)
  * Tutorial: a big page-by-page guide (21 pages, every menu and shortcut key). It opens full size when the program starts (until "Don't show this tutorial at startup" is ticked), and from Help > Show tutorial.
- * Version 1.0.1: license screen removed for the first public release; automatic update check (Help > Check for updates) using GitHub releases.
+ * Version 1.0.2: new Forest ambience special effect, new tutorial. Version 1.0.1: license screen removed for the first public release; automatic update check (Help > Check for updates) using GitHub releases.
  * Version 0.2 - playback engine changed from MCI to Media Foundation (MFPlay),
  * the same engine Windows Media Player / Movies & TV use. It plays MP3, WAV,
  * WMA, M4A/AAC, MP4 (H.264), WMV, AVI and more, depending on the Windows codecs.
@@ -93,7 +93,7 @@
 #endif
 
 #define APP_NAME   L"BK Multimedia Player"
-#define APP_VERSION L"1.0.1"            /* raise this (and AppVersion in BKPlayer_setup.iss) for a new release */
+#define APP_VERSION L"1.0.2"            /* raise this (and AppVersion in BKPlayer_setup.iss) for a new release */
 #ifndef CHILDID_SELF
 #define CHILDID_SELF 0
 #endif
@@ -720,9 +720,12 @@ static void SwProcess(double *l, double *r)
 
 /* ====================================================================== SPECIAL EFFECTS
  * One effect at a time: Chorus, Flanger, Vibrato, Tremolo, 8D rotating sound, Telephone, Old radio,
- * Underwater, Robot voice.  Amount 0-100 (depth / how much of the effect is heard), Speed 1-20. */
-#define FX_N   9
-#define FX_BUF 2048                             /* more than 30 ms at 48 kHz */
+ * Underwater, Robot voice, Forest ambience.  Amount 0-100 (depth / how much of the effect is heard), Speed 1-20.
+ * Forest ambience: the song plays among the trees. A few soft echoes bounce back from the trunks (stereo, 37 to 163 ms),
+ * the leaves take away the harsh high sounds, and a slow breeze moves the echoes. Amount = how deep in the forest,
+ * Speed = how fast the breeze moves. */
+#define FX_N   10
+#define FX_BUF 16384                            /* 341 ms at 48 kHz: the forest echoes are up to 165 ms long */
 typedef struct { float b0, b1, b2, a1, a2, z1, z2; } FxBq;
 
 static int    gFxOn = 0, gFxType = 0, gFxAmount = 70, gFxSpeed = 6;
@@ -731,6 +734,7 @@ static int    gFxPos, gFxAct, gFxKind;
 static double gFxPh, gFxCarPh;
 static FxBq   gFxF[2][2];                       /* [channel][stage] */
 static float  gFxA = 0.7f, gFxHz = 1.5f;
+static float  gFxLp[2];                         /* forest: the leaves (a low pass on the echoes) */
 
 static void FxClear(void)
 {
@@ -742,6 +746,7 @@ static void FxClear(void)
     }
     gFxPos = 0;
     gFxPh = gFxCarPh = 0.0;
+    gFxLp[0] = gFxLp[1] = 0.0f;
 }
 
 static void FxSetCoef(int stage, int hp, double fc)    /* caller holds gCs */
@@ -813,7 +818,7 @@ static void FxProcess(double *l, double *r)
     in[1] = (float)*r;
     lfo  = (float)sin(gFxPh);
     lfo2 = (float)cos(gFxPh);                   /* a quarter turn later: used for the right side */
-    gFxPh += 2.0 * BK_PI * (gFxKind == 4 ? gFxHz * 0.2f : gFxHz) / ENG_RATE;   /* 8D turns slowly */
+    gFxPh += 2.0 * BK_PI * (gFxKind == 4 ? gFxHz * 0.2f : gFxKind == 9 ? gFxHz * 0.12f : gFxHz) / ENG_RATE;   /* 8D turns slowly, the forest breeze even slower */
     if (gFxPh > 2.0 * BK_PI) gFxPh -= 2.0 * BK_PI;
     for (ch = 0; ch < 2; ch++) { out[ch] = in[ch]; wr[ch] = in[ch]; }
 
@@ -869,6 +874,19 @@ static void FxProcess(double *l, double *r)
             out[ch] = in[ch] * (1.0f - a) + in[ch] * c * a * 1.4f;
         break;
     }
+    case 9:                                     /* forest ambience: soft echoes from the trees, leaves, a slow breeze */
+        for (ch = 0; ch < 2; ch++) {
+            static const float tl[2][4] = { { 37.0f, 71.0f, 113.0f, 163.0f }, { 43.0f, 79.0f, 127.0f, 151.0f } };
+            static const float tg[4] = { 0.30f, 0.24f, 0.18f, 0.12f };
+            float e = 0.0f;
+            int k;
+            for (k = 0; k < 4; k++)
+                e += tg[k] * FxTap(ch, (tl[ch][k] + 1.2f * (((k + ch) & 1) ? lfo2 : lfo)) * ms);
+            gFxLp[ch] = RvUnd(gFxLp[ch] + 0.28f * (e - gFxLp[ch]));       /* about 2.5 kHz: leaves soak up the highs */
+            out[ch] = in[ch] * (1.0f - 0.2f * a) + gFxLp[ch] * a * 1.25f;
+            wr[ch] = in[ch] + gFxLp[ch] * 0.35f * a;                      /* feedback: the echoes fade away slowly */
+        }
+        break;
     }
     for (ch = 0; ch < 2; ch++) gFxBuf[ch][gFxPos] = RvUnd(wr[ch]);
     if (++gFxPos >= FX_BUF) gFxPos = 0;
@@ -3485,7 +3503,7 @@ static int *SwPtr(int i)
 
 /* special effects */
 static const wchar_t *kFxName[FX_N] = { L"Chorus", L"Flanger", L"Vibrato", L"Tremolo", L"8D rotating sound",
-                                        L"Telephone", L"Old radio", L"Underwater", L"Robot voice" };
+                                        L"Telephone", L"Old radio", L"Underwater", L"Robot voice", L"Forest ambience" };
 static const wchar_t *kFxSlName[2] = { L"Amount", L"Speed" };
 static const int kFxMin[2] = { 0, 1 };
 static const int kFxMax[2] = { 100, 20 };
@@ -4275,8 +4293,10 @@ static void ShowStudio(int page)
     }
     MkEq(L"STATIC", L"One effect at a time. Amount is how strong it is. Speed is how fast it moves. "
          L"8D rotating sound walks the sound around your head, use headphones. "
-         L"Telephone and Old radio change the tone, so Speed does nothing for them.",
-         SS_LEFT, 0, 12, 236, 510, 80, 5);
+         L"Telephone and Old radio change the tone, so Speed does nothing for them. "
+         L"Forest ambience makes the song sound as if it plays among the trees: soft echoes, softer high sounds and a slow breeze. "
+         L"Amount is how deep in the forest you are, Speed is how fast the breeze moves.",
+         SS_LEFT, 0, 12, 236, 510, 130, 5);
     MkEq(L"BUTTON", L"&Reset effect", BS_PUSHBUTTON | WS_TABSTOP, IDC_FXRESET, 12, 134 + 11 * 34 + 14, 150, 32, 5);
 
     /* --- Stereo options page --- */
@@ -6155,7 +6175,7 @@ static void ShowSubtitles(void)
  * A username and password are optional and raise the daily download limit.
  * Search words are taken from the video name; language list is the same as on Android. */
 #define OS_BASE      "https://api.opensubtitles.com/api/v1"
-#define OS_AGENT     L"BKMultimediaPlayer v1.0.1"
+#define OS_AGENT     L"BKMultimediaPlayer v1.0.2"
 #define OS_MAXRES    40
 #define OS_MAXBYTES  (3 * 1024 * 1024)
 #define WM_OS_SEARCH (WM_APP + 10)
@@ -7994,7 +8014,8 @@ static const TutPage kTut[] = {
         L"  E, R, C, W: open these pages" },
     { L"Sound Studio: more sound pages",
         L"SPECIAL EFFECTS (X)\r\n"
-        L"  One effect at a time: Chorus, Flanger, Vibrato, Tremolo, 8D rotating sound, Telephone, Old radio, Underwater, Robot voice. Sliders: Amount and Speed. 8D walks the sound around your head, so use headphones. Telephone and Old radio have no Speed.\r\n"
+        L"One effect at a time: Chorus, Flanger, Vibrato, Tremolo, 8D rotating sound, Telephone, Old radio, Underwater, Robot voice, Forest ambience. Sliders: Amount and Speed. 8D walks the sound around your head, so use headphones. Telephone and Old radio have no Speed.\r\n"
+        L"Forest ambience makes the song sound as if it plays among the trees: soft echoes from the trunks, softer high sounds from the leaves, and a slow breeze that moves the sound. Amount is how deep in the forest you are, Speed is how fast the breeze moves. Nothing is added to the song, it just sounds like it is playing in a forest.\r\n"
         L"\r\n"
         L"STEREO OPTIONS (B)\r\n"
         L"  Channels: Normal stereo, Mono, Swap left and right, Left channel in both ears, Right channel in both ears, Karaoke (reduces the voice in the centre). Sliders: Stereo width (100 normal, 0 mono, 200 extra wide), Balance (100 is the centre), Headphone crossfeed.\r\n"

@@ -1,0 +1,7 @@
+Updating BK Multimedia Player. This can take a short while, please wait... 
+Update only: the VLC engine is not needed, nothing is downloaded.
+Step 2 of 3: building BKPlayer.exe ...
+BKPlayer.exe is ready.
+UPDATED: BKPlayer.exe and BKPlayer_tutorial.html in C:\Program Files\BK Multimedia Player (VLC and your settings were not touched). The big tutorial opens once the next time the player starts.
+ 
+UPDATED. You can close this and open BK Multimedia Player. 

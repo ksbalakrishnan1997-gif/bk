@@ -1,26 +1,21 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BK Multimedia Player - Tutorial</title><style>
-:root{--bg:#fff;--fg:#1a1a1a;--mut:#555;--ac:#0b5cad;--bd:#d0d5dc;--sf:#f3f5f8;color-scheme:light dark}
-@media(prefers-color-scheme:dark){:root{--bg:#14171c;--fg:#eceff3;--mut:#aab2bd;--ac:#6db3ff;--bd:#343a44;--sf:#1d222a}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:18px/1.6 Segoe UI,system-ui,sans-serif}
-a{color:var(--ac)}.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:var(--bg);padding:6px;z-index:9}
-header{padding:16px 24px;border-bottom:1px solid var(--bd)}header h1{margin:0;font-size:1.4rem}header p{margin:2px 0 0;color:var(--mut);font-size:.9rem}
-.wrap{display:flex;gap:24px;max-width:1200px;margin:0 auto;padding:16px 24px}
-nav{flex:0 0 280px;font-size:.92rem}nav ol{list-style:none;margin:0;padding:0}nav a{display:block;padding:5px 8px;border-radius:6px;text-decoration:none}
-nav a[aria-current]{background:var(--ac);color:var(--bg);font-weight:600}nav a:hover{background:var(--sf)}
-main{flex:1;min-width:0}h2{font-size:1.6rem;margin:.2em 0 .6em}h2:focus{outline:none}h3{font-size:1.05rem;color:var(--ac);margin:1.2em 0 .3em;letter-spacing:.03em}
-ul{padding-left:1.3em}li{margin:.25em 0}pre{background:var(--sf);border:1px solid var(--bd);border-radius:8px;padding:10px 14px;overflow-x:auto;font:.9rem/1.5 Consolas,monospace}
-kbd{font:.85em Consolas,monospace;background:var(--sf);border:1px solid var(--bd);border-bottom-width:2px;border-radius:5px;padding:0 5px;white-space:nowrap}
-.pager{display:flex;gap:10px;margin:28px 0}.pager button{font:inherit;padding:8px 18px;border-radius:8px;border:1px solid var(--ac);background:var(--ac);color:var(--bg);cursor:pointer}
-.pager button:disabled{opacity:.4;cursor:default}.pager button:focus-visible,a:focus-visible,h2:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
-.pager .sp{flex:1}.hint{color:var(--mut);font-size:.85rem}
-@media(max-width:760px){.wrap{flex-direction:column;padding:12px}nav{flex:none}}
-@media print{nav,.pager,header p,.hint{display:none}section[hidden]{display:block!important}section{break-after:page}}
-</style></head><body><a class="skip" href="#main">Skip to the page</a>
-<header><h1>BK Multimedia Player 1.0.1 - Tutorial</h1><p>One topic on each page. Keys: <kbd>Alt+N</kbd> or <kbd>Alt+Right</kbd> next, <kbd>Alt+P</kbd> or <kbd>Alt+Left</kbd> previous.</p></header>
-<div class="wrap"><nav aria-label="Tutorial pages"><ol><li><a href="#p1">Welcome</a></li><li><a href="#p2">The main screen</a></li><li><a href="#p3">Adding music and video</a></li><li><a href="#p4">Playing music and video</a></li><li><a href="#p5">Moving in time, and volume</a></li><li><a href="#p6">The menus</a></li><li><a href="#p7">Audio menu</a></li><li><a href="#p8">Sound Studio: how it works</a></li><li><a href="#p9">Sound Studio: equaliser, reverb, echo, subwoofer</a></li><li><a href="#p10">Sound Studio: more sound pages</a></li><li><a href="#p11">Video menu: screen, speed and picture</a></li><li><a href="#p12">Video menu: tools and options</a></li><li><a href="#p13">Video adjustments and delays (I)</a></li><li><a href="#p14">Subtitles</a></li><li><a href="#p15">Online subtitles</a></li><li><a href="#p16">YouTube: opening and finding videos</a></li><li><a href="#p17">YouTube: controls</a></li><li><a href="#p18">Settings, backup and updates</a></li><li><a href="#p19">All shortcut keys (1): playing and moving</a></li><li><a href="#p20">All shortcut keys (2): sound, video, subtitles</a></li><li><a href="#p21">Tips, and if something does not work</a></li></ol>
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BK Multimedia Player - Tutorial</title>
+<style>
+body{font-family:Segoe UI,Arial,sans-serif;font-size:19px;line-height:1.6;max-width:50em;margin:0 auto;padding:16px;color:#111;background:#fff}
+h1{font-size:1.6em}h2{font-size:1.4em;margin-top:0}h3{font-size:1.05em;margin:1.2em 0 .2em}
+section{border-top:2px solid #888;padding-top:12px;margin-top:28px}
+pre{background:#f0f0f0;padding:8px 12px;overflow-x:auto;font-size:.9em}
+kbd{font-family:Consolas,monospace;background:#eee;border:1px solid #999;border-radius:4px;padding:0 4px}
+.nav a{margin-right:18px}a{color:#0645ad}
+@media (prefers-color-scheme:dark){body{background:#111;color:#eee}pre{background:#222}kbd{background:#333;border-color:#777}a{color:#8ab4f8}section{border-color:#666}}
+</style></head><body>
+<h1 id="top">BK Multimedia Player 1.0.2 - Tutorial</h1>
+<p>One topic on each page, 21 pages. Pick a page from the contents, or just scroll down.</p>
+<h2>Contents</h2>
+<ol><li><a href="#p1">Welcome</a></li><li><a href="#p2">The main screen</a></li><li><a href="#p3">Adding music and video</a></li><li><a href="#p4">Playing music and video</a></li><li><a href="#p5">Moving in time, and volume</a></li><li><a href="#p6">The menus</a></li><li><a href="#p7">Audio menu</a></li><li><a href="#p8">Sound Studio: how it works</a></li><li><a href="#p9">Sound Studio: equaliser, reverb, echo, subwoofer</a></li><li><a href="#p10">Sound Studio: more sound pages</a></li><li><a href="#p11">Video menu: screen, speed and picture</a></li><li><a href="#p12">Video menu: tools and options</a></li><li><a href="#p13">Video adjustments and delays (I)</a></li><li><a href="#p14">Subtitles</a></li><li><a href="#p15">Online subtitles</a></li><li><a href="#p16">YouTube: opening and finding videos</a></li><li><a href="#p17">YouTube: controls</a></li><li><a href="#p18">Settings, backup and updates</a></li><li><a href="#p19">All shortcut keys (1): playing and moving</a></li><li><a href="#p20">All shortcut keys (2): sound, video, subtitles</a></li><li><a href="#p21">Tips, and if something does not work</a></li></ol>
 <section id="p1"><h2>Page 1 of 21: Welcome</h2>
-<p>Welcome to BK Multimedia Player 1.0.1</p>
+<p>Welcome to BK Multimedia Player 1.0.2</p>
 <p>A fast, light music and video player for Windows, made first for blind and low-vision users. Every feature works from the keyboard, the menus open with Alt like a normal menu bar, and messages are spoken through NVDA or Narrator.</p>
 <p>This guide has one topic on each page. It opens by itself, full size, when the program starts, until you tick "Don't show this tutorial at startup".</p>
 <h3>QUICK START</h3>
@@ -157,7 +152,8 @@ kbd{font:.85em Consolas,monospace;background:var(--sf);border:1px solid var(--bd
 <p class="nav"><a href="#p8">Previous page</a> <a href="#p10">Next page</a> <a href="#top">Contents</a></p></section>
 <section id="p10"><h2>Page 10 of 21: Sound Studio: more sound pages</h2>
 <h3>SPECIAL EFFECTS (X)</h3>
-<pre>  One effect at a time: Chorus, Flanger, Vibrato, Tremolo, 8D rotating sound, Telephone, Old radio, Underwater, Robot voice. Sliders: Amount and Speed. 8D walks the sound around your head, so use headphones. Telephone and Old radio have no Speed.</pre>
+<p>One effect at a time: Chorus, Flanger, Vibrato, Tremolo, 8D rotating sound, Telephone, Old radio, Underwater, Robot voice, Forest ambience. Sliders: Amount and Speed. 8D walks the sound around your head, so use headphones. Telephone and Old radio have no Speed.</p>
+<p>Forest ambience makes the song sound as if it plays among the trees: soft echoes from the trunks, softer high sounds from the leaves, and a slow breeze that moves the sound. Amount is how deep in the forest you are, Speed is how fast the breeze moves. Nothing is added to the song, it just sounds like it is playing in a forest.</p>
 <h3>STEREO OPTIONS (B)</h3>
 <pre>  Channels: Normal stereo, Mono, Swap left and right, Left channel in both ears, Right channel in both ears, Karaoke (reduces the voice in the centre). Sliders: Stereo width (100 normal, 0 mono, 200 extra wide), Balance (100 is the centre), Headphone crossfeed.</pre>
 <p><strong>VIRTUALIZER 3D (V)</strong> Strength. Makes the sound wider and more around you. Best on headphones.</p>

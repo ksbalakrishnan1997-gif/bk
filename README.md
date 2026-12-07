@@ -1,4 +1,4 @@
-# BK Multimedia Player (Windows) 1.0.1
+# BK Multimedia Player (Windows) 1.0.2
 
 BK Multimedia Player is a fast, lightweight music and video player for Windows, written in plain C using Win32 and Media Foundation. It is the Windows edition of the Android app BK Multimedia Player and is designed first for blind and low-vision users. Every feature works from the keyboard, the menus open with Alt like a normal menu bar, and messages are spoken through NVDA or Narrator.
 
@@ -45,6 +45,7 @@ To give screen-reader users one accessible player with powerful sound controls, 
 - Menus: File, Audio, Video, Subtitle and Help
 - The main screen also has Tutorial and Check updates buttons (the same as Help > Show tutorial and Help > Check for updates)
 - F2 shows or hides the player controls while a video plays
+- Special effects (X) include Forest ambience: the song sounds as if it plays among the trees
 - A page-by-page tutorial (21 pages: every menu, window and shortcut key). It opens full size when the program starts, until you tick "Don't show this tutorial at startup", and any time from Help > Show tutorial
 
 ## How to use

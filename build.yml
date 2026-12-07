@@ -42,7 +42,7 @@ jobs:
             BKPlayer.exe
             Output/BKPlayer_Setup.exe
 
-      # when you push a tag such as v1.0.1, the installer is attached to the release of that tag automatically
+      # when you push a tag such as v1.0.2, the installer is attached to the release of that tag automatically
       - name: Attach the installer to the release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
