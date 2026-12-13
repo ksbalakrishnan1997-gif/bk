@@ -1,7 +1,8 @@
 /*
  * BK Multimedia Player - Windows edition, plain C (Win32 + Media Foundation)
- * Tutorial: a big page-by-page guide (21 pages, every menu and shortcut key). It opens full size when the program starts (until "Don't show this tutorial at startup" is ticked), and from Help > Show tutorial.
- * Version 1.0.2: new Forest ambience special effect, new tutorial. Version 1.0.1: license screen removed for the first public release; automatic update check (Help > Check for updates) using GitHub releases.
+ * Tutorial: a big page-by-page guide (22 pages, every menu and shortcut key). It opens full size when the program starts (until "Don't show this tutorial at startup" is ticked), and from Help > Show tutorial.
+ * Version 1.0.4: RECORDING. Instruments window: record what you play (F9 record, F8 play back, F7 save as WAV). New Studio recording window (Audio menu, Ctrl+Shift+R): record your microphone and the instruments while a song plays, listen to the mix, save the mix or only your recording.
+ * Version 1.0.3: Instruments window (piano, tabla, violin, flute, drum set, mridangam; Audio menu, Ctrl+I). Version 1.0.2: new Forest ambience special effect, new tutorial. Version 1.0.1: license screen removed for the first public release; automatic update check (Help > Check for updates) using GitHub releases.
  * Version 0.2 - playback engine changed from MCI to Media Foundation (MFPlay),
  * the same engine Windows Media Player / Movies & TV use. It plays MP3, WAV,
  * WMA, M4A/AAC, MP4 (H.264), WMV, AVI and more, depending on the Windows codecs.
@@ -93,7 +94,7 @@
 #endif
 
 #define APP_NAME   L"BK Multimedia Player"
-#define APP_VERSION L"1.0.2"            /* raise this (and AppVersion in BKPlayer_setup.iss) for a new release */
+#define APP_VERSION L"1.0.4"            /* raise this (and AppVersion in BKPlayer_setup.iss) for a new release */
 #ifndef CHILDID_SELF
 #define CHILDID_SELF 0
 #endif
@@ -109,7 +110,7 @@ enum {
     ID_VOLUP, ID_VOLDN, ID_FWD, ID_BACK,
     ID_FULL, ID_SHOWCTRL, ID_SHOWPLAY, ID_BACKUP, ID_RESTORE, ID_SHUF, ID_REP, ID_EXIT, ID_MENU, IDC_EQ, ID_EQ, ID_RV,
     IDC_SUB, ID_SUB, ID_SUBSHOW, ID_SUBREAD, IDC_SUBTEXT, ID_ONLINE, ID_CODECS,
-    ID_ECHO, ID_SUBW, ID_SHELL, ID_FX, ID_STEREO, ID_GP0, ID_GP1, ID_GP2, ID_GP3, ID_GP4, ID_GP5, ID_YT, ID_TUTORIAL, ID_CONTACT, ID_UPDATE
+    ID_ECHO, ID_SUBW, ID_SHELL, ID_FX, ID_STEREO, ID_GP0, ID_GP1, ID_GP2, ID_GP3, ID_GP4, ID_GP5, ID_YT, ID_TUTORIAL, ID_CONTACT, ID_UPDATE, ID_INSTR, ID_RECSTUDIO
 };
 
 enum { ST_STOP = 0, ST_PLAY = 1, ST_PAUSE = 2 };
@@ -165,6 +166,7 @@ static void VlcApplyEq(void);
 static void VlcMenuRefresh(HMENU hm);
 static void VlcCommand(int id);
 static void PlayIndex(int i);
+static void StopMedia(void);
 static void SeekTo(DWORD ms);
 static void OnTrackEnd(void);
 static void AddFile(const wchar_t *path);
@@ -2732,6 +2734,1428 @@ static void ShowVideoTools(void)
     EnumChildWindows(hVid, SetFontProc, (LPARAM)gFont);
     VidSync();
     SetFocus(hVidOn);
+}
+
+/* ---- instruments: piano, tabla, violin, flute, drum set and mridangam, played from the computer keyboard (Audio menu > Instruments, Ctrl+I).
+ * The sound is made here by the program itself (no sample files): every note is a "voice". Piano and tabla die away by
+ * themselves, violin and flute keep sounding while the key is held and fade out when it is let go. */
+#define INS_RATE   44100
+#define INS_VOICES 24
+enum { INS_PIANO, INS_TABLA, INS_VIOLIN, INS_FLUTE, INS_DRUMS, INS_MRIDANGAM, INS_N };
+
+typedef struct {
+    int   on, inst, key, perc;      /* key = the keyboard key that holds the note (to find it again on release) */
+    int   stroke;                   /* tabla and mridangam: which stroke; drum set: which drum */
+    float f, vel, pan;              /* frequency, loudness, stereo place (-1 left ... +1 right) */
+    long  n, rn, maxn;              /* samples since the start, since the release (-1 while held), longest life */
+    float ph[16];                   /* oscillator phases 0..1 */
+    float e[12], dec[12];           /* decaying amplitudes and the multiplier that makes them decay */
+    float att, attc, damp, reld;    /* attack ramp, and the fade-out after the key is let go */
+    float lp, lp2, lp3;             /* low pass states for the noise (hammer, bow, breath, the skin of the drums) */
+    float ry1[12], ry2[12], cc[12], rr[12], rg[12], rd[12], w0[12];   /* resonator bank of the drums: state, coefficients, gain, radius, angle */
+    int   pulseN;                   /* length of the contact pulse in samples */
+    unsigned rng;
+} InsVoice;
+
+/* Tabla and mridangam, modelled on what the measurements of real drums show (C. V. Raman and later studies):
+ *  - the right drum (dayan; on the mridangam the right head) is loaded with the black syahi, so it rings with a fundamental and four
+ *    overtones that are very nearly harmonic. The fundamental sits about 7% off the series, which gives the bell-like tone.
+ *    A struck skin starts a little sharp for a few milliseconds.
+ *  - the bass drum (bayan; the mridangam's left head): a main tone around 100 Hz with weak overtones near 2.9 and 4.5 times that.
+ *    When the heel of the palm presses, the pitch bends UP and comes back down slowly (the "whoop" of the ge stroke).
+ *  - three families: ringing strokes (clear pitch, sharp attack, long sustain), damped strokes (short, little pitch) and the bass stroke. */
+typedef struct {
+    float dA[5], dTau;              /* right drum: strength of the fundamental and 4 overtones, ring time in seconds */
+    float bA, bTau, bLo, bHi, bBend;/* bass drum: strength, ring time, pitch at the strike, pitch it bends up to, how long the bend lasts */
+    float click;                    /* the slap of the fingers or the palm */
+    float pw;                       /* contact time of the fingers on the right drum in ms (short = bright, long = round) */
+} InsStroke;
+
+static const InsStroke kInsStroke[8] = {
+    /* 0 Dha  = Na + Ge   */ { { 0.30f, 1.00f, 0.85f, 0.55f, 0.30f }, 0.40f, 1.0f, 0.50f,  98.0f, 128.0f, 0.28f, 0.45f, 0.50f },
+    /* 1 Dhin = Tin + Ge  */ { { 0.40f, 1.00f, 0.70f, 0.40f, 0.20f }, 0.55f, 1.0f, 0.50f,  98.0f, 128.0f, 0.28f, 0.30f, 0.60f },
+    /* 2 Na   (rim, ring) */ { { 0.30f, 1.00f, 0.85f, 0.55f, 0.30f }, 0.40f, 0.0f, 0.10f,  98.0f,  98.0f, 0.10f, 0.45f, 0.50f },
+    /* 3 Tin  (rim, full) */ { { 0.40f, 1.00f, 0.70f, 0.40f, 0.20f }, 0.55f, 0.0f, 0.10f,  98.0f,  98.0f, 0.10f, 0.30f, 0.60f },
+    /* 4 Tun  (centre)    */ { { 1.70f, 1.35f, 0.58f, 0.25f, 0.08f }, 0.20f, 0.0f, 0.10f,  98.0f,  98.0f, 0.10f, 0.30f, 2.00f },
+    /* 5 Te   (damped)    */ { { 0.35f, 0.90f, 0.60f, 0.35f, 0.20f }, 0.06f, 0.0f, 0.10f,  98.0f,  98.0f, 0.10f, 0.80f, 1.00f },
+    /* 6 Ge   (bass, bend)*/ { { 0.00f, 0.00f, 0.00f, 0.00f, 0.00f }, 0.10f, 1.0f, 0.50f,  98.0f, 128.0f, 0.28f, 0.30f, 1.00f },
+    /* 7 Ke   (bass slap) */ { { 0.00f, 0.00f, 0.00f, 0.00f, 0.00f }, 0.10f, 0.8f, 0.03f, 120.0f, 120.0f, 0.10f, 1.00f, 1.50f }
+};
+
+/* mridangam: the right head is tuned to D (147 Hz), the left head gives the bass */
+static const InsStroke kInsMrid[8] = {
+    /* 0 Tha   (rim, crisp)       */ { { 0.30f, 1.00f, 0.90f, 0.70f, 0.40f }, 0.30f, 0.0f, 0.10f,  80.0f,  80.0f, 0.10f, 0.50f, 0.60f },
+    /* 1 Thi   (rim, bright ring) */ { { 0.20f, 1.00f, 1.00f, 0.80f, 0.50f }, 0.35f, 0.0f, 0.10f,  80.0f,  80.0f, 0.10f, 0.35f, 0.50f },
+    /* 2 Nam   (soft ring)        */ { { 0.80f, 1.00f, 0.50f, 0.25f, 0.10f }, 0.45f, 0.0f, 0.10f,  80.0f,  80.0f, 0.10f, 0.25f, 1.20f },
+    /* 3 Din   (open, resonant)   */ { { 1.00f, 0.70f, 0.35f, 0.15f, 0.08f }, 0.55f, 0.0f, 0.10f,  80.0f,  80.0f, 0.10f, 0.20f, 1.80f },
+    /* 4 Ta    (dead slap)        */ { { 0.20f, 0.70f, 0.60f, 0.40f, 0.30f }, 0.05f, 0.0f, 0.10f,  80.0f,  80.0f, 0.10f, 0.70f, 0.80f },
+    /* 5 Thom  (bass, rising)     */ { { 0.00f, 0.00f, 0.00f, 0.00f, 0.00f }, 0.10f, 1.0f, 0.55f,  80.0f, 102.0f, 0.30f, 0.30f, 1.00f },
+    /* 6 Dheem (bass and Din)     */ { { 1.00f, 0.70f, 0.35f, 0.15f, 0.08f }, 0.50f, 1.0f, 0.55f,  80.0f, 102.0f, 0.30f, 0.25f, 1.80f },
+    /* 7 Chapu (bass, dead slap)  */ { { 0.00f, 0.00f, 0.00f, 0.00f, 0.00f }, 0.10f, 0.8f, 0.04f, 110.0f, 110.0f, 0.10f, 1.00f, 1.50f }
+};
+
+/* the drum set. Every drum is a pitched part that glides down (kick, toms), a second tone, hissing noise (snare, hats, cymbals),
+ * metal ringing (cymbals, cowbell) and a click of the stick. */
+typedef struct {
+    float pF0, pF1, pGl, pA, pTau;  /* pitched part: end pitch, start pitch, glide time, strength, ring time */
+    float p2F, p2A, p2Tau;          /* a second tone */
+    float nA, nTau, nHp;            /* noise: strength, ring time, high pass amount (bigger = only the highest hiss) */
+    float mF, mA, mTau;             /* metal ringing: base pitch, strength, ring time */
+    float cA, pan, len;             /* stick click, stereo place, longest life in seconds */
+} InsDrum;
+#define INS_DRUM_N 13
+static const InsDrum kInsDrum[INS_DRUM_N] = {
+    /*  0 Kick         */ {  48.0f, 160.0f, 0.035f, 1.00f, 0.30f,    0.0f, 0.00f, 0.01f,  0.00f, 0.01f, 0.10f,    0.0f, 0.00f, 0.01f,  0.35f,  0.00f, 0.60f },
+    /*  1 Snare        */ { 185.0f, 215.0f, 0.020f, 0.55f, 0.09f,  330.0f, 0.25f, 0.06f,  0.85f, 0.14f, 0.08f,    0.0f, 0.00f, 0.01f,  0.20f, -0.10f, 0.50f },
+    /*  2 Closed hi-hat*/ {   0.0f,   0.0f, 0.010f, 0.00f, 0.01f,    0.0f, 0.00f, 0.01f,  0.55f, 0.035f, 0.35f, 3500.0f, 0.12f, 0.03f,  0.00f,  0.30f, 0.15f },
+    /*  3 Open hi-hat  */ {   0.0f,   0.0f, 0.010f, 0.00f, 0.01f,    0.0f, 0.00f, 0.01f,  0.50f, 0.30f, 0.35f, 3500.0f, 0.12f, 0.28f,  0.00f,  0.30f, 1.00f },
+    /*  4 High tom     */ { 190.0f, 270.0f, 0.040f, 0.90f, 0.28f,    0.0f, 0.00f, 0.01f,  0.00f, 0.01f, 0.10f,    0.0f, 0.00f, 0.01f,  0.25f, -0.35f, 0.80f },
+    /*  5 Mid tom      */ { 140.0f, 205.0f, 0.045f, 1.00f, 0.34f,    0.0f, 0.00f, 0.01f,  0.00f, 0.01f, 0.10f,    0.0f, 0.00f, 0.01f,  0.25f,  0.00f, 1.00f },
+    /*  6 Floor tom    */ {  95.0f, 140.0f, 0.050f, 1.00f, 0.46f,    0.0f, 0.00f, 0.01f,  0.00f, 0.01f, 0.10f,    0.0f, 0.00f, 0.01f,  0.25f,  0.35f, 1.30f },
+    /*  7 Crash        */ {   0.0f,   0.0f, 0.010f, 0.00f, 0.01f,    0.0f, 0.00f, 0.01f,  0.50f, 1.20f, 0.22f,  410.0f, 0.22f, 1.50f,  0.00f, -0.40f, 3.50f },
+    /*  8 Ride         */ {   0.0f,   0.0f, 0.010f, 0.00f, 0.01f,    0.0f, 0.00f, 0.01f,  0.08f, 0.60f, 0.30f,  540.0f, 0.30f, 1.40f,  0.30f,  0.45f, 3.00f },
+    /*  9 Side stick   */ { 520.0f, 480.0f, 0.010f, 0.60f, 0.03f, 1650.0f, 0.30f, 0.015f, 0.40f, 0.02f, 0.15f,    0.0f, 0.00f, 0.01f,  0.30f, -0.10f, 0.15f },
+    /* 10 Hand clap    */ {   0.0f,   0.0f, 0.010f, 0.00f, 0.01f,    0.0f, 0.00f, 0.01f,  0.90f, 0.09f, 0.12f,    0.0f, 0.00f, 0.01f,  0.00f,  0.00f, 0.35f },
+    /* 11 Cowbell      */ { 540.0f, 540.0f, 0.010f, 0.50f, 0.22f,  811.0f, 0.40f, 0.18f,  0.00f, 0.01f, 0.10f,    0.0f, 0.00f, 0.01f,  0.00f,  0.50f, 0.80f },
+    /* 12 Splash       */ {   0.0f,   0.0f, 0.010f, 0.00f, 0.01f,    0.0f, 0.00f, 0.01f,  0.45f, 0.45f, 0.30f,  620.0f, 0.22f, 0.50f,  0.00f, -0.20f, 1.50f }
+};
+
+#define INS_TWO_PI_C 6.2831853f
+static float f0z(float f0, float ratio) { return f0 * ratio; }
+
+static const InsStroke *InsStrokeOf(int inst, int stroke)
+{
+    return inst == INS_MRIDANGAM ? &kInsMrid[stroke & 7] : &kInsStroke[stroke & 7];
+}
+
+static InsVoice gInsV[INS_VOICES];
+static unsigned gInsHits;                       /* counts every note, so no two hits get the same random numbers */
+static int   gInsInst = INS_PIANO, gInsOct = 0;     /* instrument, octave shift -2..+2 */
+static float gInsVol = 0.7f;
+
+static float InsRnd(InsVoice *v)
+{
+    v->rng ^= v->rng << 13;
+    v->rng ^= v->rng >> 17;
+    v->rng ^= v->rng << 5;
+    return (float)(v->rng & 0xFFFFFF) / 8388608.0f - 1.0f;
+}
+
+static float InsDec(float tau) { return expf(-1.0f / (tau * INS_RATE)); }      /* per-sample multiplier for a decay time */
+
+/* start a note. key = keyboard key, semi = semitones above C of the middle octave (tabla: stroke number) */
+static void InsStart(int inst, int key, float f, int stroke)
+{
+    int i, k, slot = -1;
+    InsVoice *v;
+    long oldest = -1;
+    for (i = 0; i < INS_VOICES; i++) if (!gInsV[i].on) { slot = i; break; }
+    if (slot < 0) {                                     /* all busy: take over the oldest note */
+        for (i = 0; i < INS_VOICES; i++) if (gInsV[i].n > oldest) { oldest = gInsV[i].n; slot = i; }
+    }
+    v = &gInsV[slot];
+    memset(v, 0, sizeof(*v));
+    v->on = 1; v->inst = inst; v->key = key; v->f = f; v->stroke = stroke; v->vel = 1.0f; v->rn = -1;
+    v->rng = 2463534242u + (unsigned)(key * 7919) + (unsigned)slot * 104729u + (++gInsHits) * 2654435761u; if (!v->rng) v->rng = 1u; v->damp = 1.0f;
+    switch (inst) {
+    case INS_PIANO: {
+        float tau0 = 3.0f * sqrtf(261.63f / f);
+        if (tau0 > 4.5f) tau0 = 4.5f;
+        if (tau0 < 0.5f) tau0 = 0.5f;
+        for (k = 0; k < 6; k++) { v->e[k] = 1.0f; v->dec[k] = InsDec(tau0 / (1.0f + 0.7f * k)); }
+        v->e[6] = 1.0f; v->dec[6] = InsDec(tau0);                 /* the second string */
+        v->e[7] = 1.0f; v->dec[7] = InsDec(0.012f);               /* the hammer */
+        v->attc = 1.0f - InsDec(0.002f);
+        v->reld = InsDec(0.15f);                                  /* the damper falls on the string */
+        v->maxn = (long)(tau0 * 7.0f * INS_RATE);
+        v->pan = (logf(f / 261.63f) / 0.693147f) * 0.35f;         /* low notes left, high notes right */
+        if (v->pan > 0.8f) v->pan = 0.8f;
+        if (v->pan < -0.8f) v->pan = -0.8f;
+        break;
+    }
+    case INS_DRUMS: {
+        const InsDrum *d = &kInsDrum[stroke % INS_DRUM_N];
+        v->perc = 1;
+        v->e[0] = 1.0f; v->dec[0] = InsDec(d->pGl);
+        v->e[1] = 1.0f; v->dec[1] = InsDec(d->pTau);
+        v->e[2] = 1.0f; v->dec[2] = InsDec(d->p2Tau);
+        v->e[3] = 1.0f; v->dec[3] = InsDec(d->nTau);
+        v->e[4] = 1.0f; v->dec[4] = InsDec(d->mTau);
+        v->e[5] = 1.0f; v->dec[5] = InsDec(0.004f);               /* the click of the stick */
+        v->attc = 1.0f - InsDec(0.0006f);
+        v->pan = d->pan;
+        v->maxn = (long)(d->len * INS_RATE);
+        break;
+    }
+    case INS_TABLA:
+    case INS_MRIDANGAM: {
+        const InsStroke *s = InsStrokeOf(inst, stroke);
+        static const float hz[5] = { 0.93f, 2.0f, 3.0f, 4.0f, 5.0f };   /* the loaded head: fundamental about 7% off, overtones harmonic */
+        float tv = 0.90f + 0.10f * (InsRnd(v) + 1.0f);                  /* every hit is a little different: ring time, strength, pitch */
+        float av = 0.88f + 0.12f * (InsRnd(v) + 1.0f);
+        v->perc = 1;
+        v->vel = av;
+        v->pulseN = (int)(s->pw * 0.001f * INS_RATE);
+        if (v->pulseN < 8) v->pulseN = 8;
+        for (k = 0; k < 5; k++) {                                       /* right drum: each mode (and a twin mode a touch away) is a resonator */
+            int t;
+            for (t = 0; t < 2; t++) {
+                int i = k + 5 * t;
+                float amp = s->dA[k] * (t ? 0.15f : 1.0f) * (0.90f + 0.10f * (InsRnd(v) + 1.0f));
+                float f = f0z(v->f, hz[k]) * (1.0f + 0.0035f * InsRnd(v)) * (t ? 1.003f : 1.0f);
+                float tau = s->dTau * tv / (1.0f + 1.0f * (float)k) * (t ? 0.85f : 1.0f);
+                float r = expf(-1.0f / (tau * INS_RATE));
+                v->w0[i] = INS_TWO_PI_C * f / INS_RATE;
+                v->rd[i] = r;
+                v->rr[i] = r * r;
+                v->cc[i] = 2.0f * r * cosf(v->w0[i]);
+                v->rg[i] = amp * sinf(v->w0[i]) * 1.1f;
+            }
+        }
+        {                                                               /* bass drum: a shell resonance excited by the palm */
+            float fr = 250.0f, r = expf(-1.0f / (0.10f * INS_RATE)), w = INS_TWO_PI_C * fr / INS_RATE;
+            v->w0[10] = w; v->rd[10] = r; v->rr[10] = r * r; v->cc[10] = 2.0f * r * cosf(w); v->rg[10] = sinf(w) * 0.7f;
+        }
+        v->e[0] = 1.0f; v->dec[0] = InsDec(0.10f * tv);                 /* bass: the quick first part of the fade */
+        v->e[1] = 1.0f; v->dec[1] = InsDec(0.18f * tv);                 /* bass overtone at 2.9x */
+        v->e[2] = 1.0f; v->dec[2] = InsDec(0.10f * tv);                 /* bass overtone at 4.5x */
+        v->e[5] = 1.0f; v->dec[5] = InsDec(s->bBend * tv);              /* the bass pitch coming back down */
+        v->e[6] = 1.0f; v->dec[6] = InsDec(s->bTau * tv);               /* the slow part of the bass fade */
+        v->e[7] = 1.0f; v->dec[7] = InsDec(0.015f);                     /* the slap of skin and fingers */
+        v->e[8] = 0.0f; v->dec[8] = 1.0f - InsDec(0.03f);               /* the bass pitch going up (rise time 30 ms) */
+        v->e[9] = 1.0f; v->dec[9] = InsDec(0.025f);                     /* a struck skin starts a little sharp */
+        v->attc = 1.0f - InsDec(0.0004f);
+        v->maxn = (long)((s->dTau > s->bTau ? s->dTau : s->bTau) * 5.0f * tv * INS_RATE);
+        if (v->maxn < INS_RATE / 5) v->maxn = INS_RATE / 5;
+        break;
+    }
+    case INS_VIOLIN:
+        v->attc = 1.0f - InsDec(0.06f);
+        v->reld = InsDec(0.12f);
+        v->maxn = 40L * INS_RATE;
+        v->pan = -0.15f;
+        break;
+    default:                                                      /* flute */
+        v->attc = 1.0f - InsDec(0.05f);
+        v->reld = InsDec(0.10f);
+        v->e[0] = 1.0f; v->dec[0] = InsDec(0.04f);                /* the breath at the start of the note */
+        v->maxn = 40L * INS_RATE;
+        v->pan = 0.15f;
+        break;
+    }
+}
+
+/* the key was let go: violin and flute fade out, the piano damper falls; the drums just ring on */
+static void InsRelease(int key)
+{
+    int i;
+    for (i = 0; i < INS_VOICES; i++)
+        if (gInsV[i].on && gInsV[i].key == key && gInsV[i].rn < 0 && !gInsV[i].perc) gInsV[i].rn = 0;
+}
+
+static void InsReleaseAll(void)
+{
+    int i;
+    for (i = 0; i < INS_VOICES; i++)
+        if (gInsV[i].on && gInsV[i].rn < 0 && !gInsV[i].perc) gInsV[i].rn = 0;
+}
+
+/* a small room around every instrument, so the sound is not dry and flat: 4 comb filters and 2 all-pass filters per side */
+#define INS_RV_MAX 1500
+static float gInsRvC[2][4][INS_RV_MAX], gInsRvA[2][2][600], gInsRvD[2][4];
+static int   gInsRvPos[2][4], gInsRvAPos[2][2];
+
+static void InsMute(void)                                         /* silence everything at once */
+{
+    memset(gInsV, 0, sizeof(gInsV));
+    memset(gInsRvC, 0, sizeof(gInsRvC));
+    memset(gInsRvA, 0, sizeof(gInsRvA));
+    memset(gInsRvD, 0, sizeof(gInsRvD));
+    memset(gInsRvPos, 0, sizeof(gInsRvPos));
+    memset(gInsRvAPos, 0, sizeof(gInsRvAPos));
+}
+
+static float InsSendOf(int inst)                                  /* how much of each instrument goes to the room */
+{
+    switch (inst) {
+    case INS_TABLA: case INS_MRIDANGAM: return 0.12f;
+    case INS_DRUMS: return 0.35f;
+    default: return 1.0f;
+    }
+}
+
+static float InsRoom(int ch, float in)
+{
+    static const int cl[2][4] = { { 1116, 1188, 1277, 1356 }, { 1139, 1211, 1300, 1379 } };
+    static const int al[2][2] = { { 556, 441 }, { 579, 464 } };
+    float sum = 0.0f;
+    int i;
+    for (i = 0; i < 4; i++) {
+        float *b = gInsRvC[ch][i];
+        int p = gInsRvPos[ch][i];
+        float y = b[p];
+        gInsRvD[ch][i] += 0.35f * (y - gInsRvD[ch][i]);             /* the walls soak up the highs */
+        b[p] = in + 0.80f * gInsRvD[ch][i];
+        if (++gInsRvPos[ch][i] >= cl[ch][i]) gInsRvPos[ch][i] = 0;
+        sum += y;
+    }
+    sum *= 0.25f;
+    for (i = 0; i < 2; i++) {
+        float *b = gInsRvA[ch][i];
+        int p = gInsRvAPos[ch][i];
+        float y = b[p];
+        float x = sum + 0.5f * y;
+        b[p] = x;
+        sum = y - 0.5f * x;
+        if (++gInsRvAPos[ch][i] >= al[ch][i]) gInsRvAPos[ch][i] = 0;
+    }
+    return sum;
+}
+
+#define INS_TWO_PI 6.2831853f
+
+static float InsOsc(InsVoice *v, int idx, float freq)                 /* one sine oscillator */
+{
+    v->ph[idx] += freq / INS_RATE;
+    if (v->ph[idx] >= 1.0f) v->ph[idx] -= 1.0f;
+    return sinf(INS_TWO_PI * v->ph[idx]);
+}
+
+/* one sample of one voice, added to *l and *r */
+static void InsVoiceSample(InsVoice *v, float *l, float *r)
+{
+    float s = 0.0f, t = (float)v->n / INS_RATE, th;
+    int k;
+    v->att += (1.0f - v->att) * v->attc;
+    if (v->rn >= 0) { v->damp *= v->reld; v->rn++; }
+    switch (v->inst) {
+    case INS_PIANO: {
+        static const float amp[6] = { 1.00f, 0.55f, 0.32f, 0.20f, 0.12f, 0.07f };
+        for (k = 0; k < 6; k++) {
+            float fk = (float)(k + 1) * v->f * sqrtf(1.0f + 0.0004f * (float)((k + 1) * (k + 1)));
+            if (fk < INS_RATE * 0.45f) s += amp[k] * v->e[k] * InsOsc(v, k, fk);
+            v->e[k] *= v->dec[k];
+        }
+        s += 0.45f * v->e[6] * InsOsc(v, 6, v->f * 1.0018f);    /* a second string a little out of tune: the piano's shimmer */
+        v->e[6] *= v->dec[6];
+        v->lp += 0.15f * (InsRnd(v) - v->lp);
+        s += 1.5f * v->lp * v->e[7];                             /* the hammer thump */
+        v->e[7] *= v->dec[7];
+        s *= v->att * v->damp * 0.20f * v->vel;
+        if (v->n >= v->maxn || v->damp < 0.0004f) v->on = 0;
+        break;
+    }
+    case INS_DRUMS: {
+        const InsDrum *d = &kInsDrum[v->stroke % INS_DRUM_N];
+        static const float mr[4] = { 1.0f, 1.504f, 2.33f, 3.17f };      /* metal: partials that do not fit together */
+        float nz = InsRnd(v), tone = 0.0f, nse, mt = 0.0f, cl;
+        if (d->pA > 0.0f) tone = d->pA * v->e[1] * InsOsc(v, 0, d->pF0 + (d->pF1 - d->pF0) * v->e[0]);
+        v->e[0] *= v->dec[0]; v->e[1] *= v->dec[1];
+        if (d->p2A > 0.0f) tone += d->p2A * v->e[2] * InsOsc(v, 1, d->p2F);
+        v->e[2] *= v->dec[2];
+        v->lp += d->nHp * (nz - v->lp);
+        nse = (nz - v->lp) * d->nA * v->e[3];
+        v->e[3] *= v->dec[3];
+        if (d->mA > 0.0f) {
+            for (k = 0; k < 4; k++) {
+                float fk = d->mF * mr[k];
+                if (fk < INS_RATE * 0.45f) mt += (k ? 0.6f : 1.0f) * InsOsc(v, 2 + k, fk);
+            }
+            mt *= d->mA * v->e[4];
+        }
+        v->e[4] *= v->dec[4];
+        cl = nz * d->cA * v->e[5];
+        v->e[5] *= v->dec[5];
+        s = (tone + nse + mt + cl) * 0.55f * v->att * v->vel;
+        if (v->stroke == 10) s *= (t < 0.028f) ? 0.55f + 0.45f * cosf(INS_TWO_PI * t / 0.009f) : 1.0f;   /* a clap is a few hands one after another */
+        if (v->n >= v->maxn) v->on = 0;
+        break;
+    }
+    case INS_TABLA:
+    case INS_MRIDANGAM: {
+        const InsStroke *st = InsStrokeOf(v->inst, v->stroke);
+        float dayan = 0.0f, bayan = 0.0f, nz = InsRnd(v), hp, band, x, fb, pulse = 0.0f, drive, body, thump;
+        int ringing = (st->dA[0] + st->dA[1] > 0.0f);
+        v->lp += 0.10f * (nz - v->lp);
+        hp = nz - v->lp;                                         /* the skin slap: noise between about 700 Hz and 3 kHz */
+        v->lp3 += 0.40f * (hp - v->lp3);
+        band = v->lp3 * 3.0f;
+        v->lp2 += 0.03f * (nz - v->lp2);                         /* the thud of the big head: noise below about 200 Hz */
+        if (v->n < v->pulseN) pulse = sinf(3.14159265f * (float)v->n / (float)v->pulseN) * 1.5707963f / (float)v->pulseN;   /* contact pulse with area 1 */
+        if (ringing) {
+            int i, upd = (v->e[9] > 0.002f) && ((v->n & 15) == 0);
+            x = pulse + nz * 0.0025f * v->e[7];                  /* the finger hits: a smooth pulse plus a little noise, shaking every mode */
+            for (i = 0; i < 10; i++) {
+                float y;
+                if (upd) v->cc[i] = 2.0f * v->rd[i] * cosf(v->w0[i] * (1.0f + 0.025f * v->e[9]));   /* a struck skin starts a little sharp */
+                y = v->cc[i] * v->ry1[i] - v->rr[i] * v->ry2[i] + v->rg[i] * x;
+                v->ry2[i] = v->ry1[i];
+                v->ry1[i] = y;
+                dayan += y;
+            }
+            dayan *= 0.17f;
+        }
+        v->e[9] *= v->dec[9];
+        if (st->bA > 0.0f) {                                     /* bass drum: hit, bend up, come back down slowly */
+            float rise = v->e[8], amp, ov;
+            v->e[8] += (1.0f - v->e[8]) * v->dec[8];
+            fb = st->bLo + (st->bHi - st->bLo) * rise * v->e[5];
+            v->e[5] *= v->dec[5];
+            amp = 0.45f * v->e[0] + 0.55f * v->e[6];             /* a quick drop first, then a slow tail */
+            drive = 1.0f + 2.2f * amp;                           /* the skin is stiffer when it moves a lot: bright at first, round later */
+            body = tanhf(drive * InsOsc(v, 5, fb)) / sqrtf(drive);
+            ov = 0.30f * v->e[1] * InsOsc(v, 6, fb * 2.9f) + 0.17f * v->e[2] * InsOsc(v, 7, fb * 4.5f);
+            thump = pulse * 1.5f;                               /* the palm lands: a push that excites the copper shell */
+            {
+                float shell = v->cc[10] * v->ry1[10] - v->rr[10] * v->ry2[10] + v->rg[10] * (thump + nz * 0.01f * v->e[7]);
+                v->ry2[10] = v->ry1[10];
+                v->ry1[10] = shell;
+                bayan = st->bA * (amp * body + ov * amp) * 0.34f + shell * 0.28f * st->bA;
+            }
+            bayan += v->lp2 * 5.0f * v->e[7] * 0.25f * st->bA;
+            v->e[0] *= v->dec[0]; v->e[1] *= v->dec[1]; v->e[2] *= v->dec[2]; v->e[6] *= v->dec[6];
+        }
+        dayan += band * st->click * v->e[7] * (ringing ? 0.20f : 0.0f);
+        bayan += band * st->click * v->e[7] * (ringing ? 0.0f : 0.14f);
+        v->e[7] *= v->dec[7];
+        *l += (bayan * 0.95f + dayan * 0.30f) * v->att * v->vel;     /* bass drum in the left speaker, right drum in the right one */
+        *r += (bayan * 0.30f + dayan * 0.95f) * v->att * v->vel;
+        if (v->n >= v->maxn) v->on = 0;
+        v->n++;
+        return;
+    }
+    case INS_VIOLIN: {
+        float vib = 1.0f + 0.0045f * sinf(INS_TWO_PI * 5.4f * t) * (t < 0.35f ? t / 0.35f : 1.0f);
+        float fv = v->f * vib;
+        for (k = 0; k < 10; k++) {
+            float fk = (float)(k + 1) * fv;
+            if (fk < INS_RATE * 0.45f) s += powf((float)(k + 1), -0.85f) * InsOsc(v, k, fk);
+        }
+        v->lp += 0.3f * (InsRnd(v) - v->lp);
+        s += 0.05f * v->lp;                                      /* the bow on the string */
+        s *= v->att * v->damp * 0.18f * v->vel;
+        if (v->n >= v->maxn || v->damp < 0.0004f) v->on = 0;
+        break;
+    }
+    default: {                                                   /* flute */
+        static const float amp[4] = { 1.00f, 0.22f, 0.07f, 0.025f };
+        float vib = 1.0f + 0.003f * sinf(INS_TWO_PI * 5.0f * t) * (t < 0.5f ? 0.0f : (t < 1.0f ? (t - 0.5f) * 2.0f : 1.0f));
+        float fv = v->f * vib;
+        for (k = 0; k < 4; k++) {
+            float fk = (float)(k + 1) * fv;
+            if (fk < INS_RATE * 0.45f) s += amp[k] * InsOsc(v, k, fk);
+        }
+        v->lp += 0.25f * (InsRnd(v) - v->lp);
+        s += v->lp * (0.12f + 0.60f * v->e[0]);                   /* breath, a little stronger at the start */
+        v->e[0] *= v->dec[0];
+        s *= v->att * v->damp * 0.34f * v->vel;
+        if (v->n >= v->maxn || v->damp < 0.0004f) v->on = 0;
+        break;
+    }
+    }
+    th = (v->pan + 1.0f) * 0.785398f;                            /* equal-power pan */
+    *l += s * cosf(th);
+    *r += s * sinf(th);
+    v->n++;
+}
+
+/* fill frames stereo 16-bit samples */
+static void InsRender(short *out, int frames)
+{
+    int i, j;
+    for (i = 0; i < frames; i++) {
+        float L = 0.0f, R = 0.0f, sl = 0.0f, sr = 0.0f;
+        for (j = 0; j < INS_VOICES; j++) if (gInsV[j].on) {
+            float l0 = L, r0 = R, send = InsSendOf(gInsV[j].inst);
+            InsVoiceSample(&gInsV[j], &L, &R);
+            sl += (L - l0) * send;
+            sr += (R - r0) * send;
+        }
+        L = L * gInsVol * 1.4f;
+        R = R * gInsVol * 1.4f;
+        L = tanhf(L + 0.22f * InsRoom(0, sl * gInsVol * 1.4f));        /* the room */
+        R = tanhf(R + 0.22f * InsRoom(1, sr * gInsVol * 1.4f));
+        out[2 * i]     = (short)(L * 30000.0f);
+        out[2 * i + 1] = (short)(R * 30000.0f);
+    }
+}
+
+/* the keyboard: two rows like a piano. Semitones above C (middle octave). Returns -1 for a key that plays nothing. */
+static int InsKeySemi(int vk)
+{
+    static const struct { int vk, semi; } map[] = {
+        { 'A', 0 }, { 'W', 1 }, { 'S', 2 }, { 'E', 3 }, { 'D', 4 }, { 'F', 5 }, { 'T', 6 }, { 'G', 7 }, { 'Y', 8 },
+        { 'H', 9 }, { 'U', 10 }, { 'J', 11 }, { 'K', 12 }, { 'O', 13 }, { 'L', 14 }, { 'P', 15 }, { 0xBA /* ; */, 16 }
+    };
+    int i;
+    for (i = 0; i < (int)(sizeof(map) / sizeof(map[0])); i++) if (map[i].vk == vk) return map[i].semi;
+    return -1;
+}
+
+/* play the note of keyboard key vk with the chosen instrument and octave; returns 1 if the key is a note key */
+static int InsPlayKey(int vk)
+{
+    int semi = InsKeySemi(vk), i;
+    if (semi < 0) return 0;
+    for (i = 0; i < INS_VOICES; i++)                             /* the same key pressed again: release the old note first */
+        if (gInsV[i].on && gInsV[i].key == vk && gInsV[i].rn < 0 && !gInsV[i].perc) gInsV[i].rn = 0;
+    if (gInsInst == INS_TABLA) {
+        static const int stroke[17] = { 0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6, 7, -1, -1, -1, -1 };
+        if (stroke[semi] < 0) return 1;                          /* the black keys play nothing on the tabla */
+        InsStart(INS_TABLA, vk, 196.0f, stroke[semi]);
+        return 1;
+    }
+    if (gInsInst == INS_MRIDANGAM) {
+        static const int stroke[17] = { 0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6, 7, -1, -1, -1, -1 };
+        if (stroke[semi] < 0) return 1;
+        InsStart(INS_MRIDANGAM, vk, 147.0f, stroke[semi]);
+        return 1;
+    }
+    if (gInsInst == INS_DRUMS) {
+        static const int piece[17] = { 0, 10, 1, 11, 2, 3, 12, 4, -1, 5, -1, 6, 7, -1, 8, -1, 9 };
+        if (piece[semi] < 0) return 1;                           /* a few keys play nothing */
+        InsStart(INS_DRUMS, vk, 100.0f, piece[semi]);
+        return 1;
+    }
+    {
+        int oct = gInsOct + (gInsInst == INS_FLUTE ? 1 : 0);
+        float f = 261.6256f * powf(2.0f, (float)(semi + 12 * oct) / 12.0f);
+        InsStart(gInsInst, vk, f, 0);
+    }
+    return 1;
+}
+
+/* ---- recording. One "take" has up to two tracks: what is played on the instruments, and the microphone. Both are kept in memory
+ * as 44100 Hz stereo 16-bit (10 minutes at most per track) and saved as WAV files. The Studio recording window mixes them with the
+ * song that was playing (the song is decoded again by Media Foundation, so it also works while the VLC engine is not used). */
+#define REC_MAX_FRAMES (INS_RATE * 600)
+typedef struct { short *d; size_t n, cap; } RecTrack;
+static RecTrack gRecIns, gRecMic, gRecSong;     /* gRecSong = the decoded song, kept for the mix */
+static CRITICAL_SECTION gRecCs;
+static int gRecCsInit;
+static volatile LONG gRecOn, gRecInsOn, gRecFull;
+static int gRecKind;                            /* 0 no take, 1 instrument take, 2 studio take */
+static int gRecSaved;
+static DWORD gRecT0, gRecLagMs;                 /* start time of the recording; how long after it the song really started */
+static wchar_t gRecSongPath[MAX_PATH * 2], gRecDecPath[MAX_PATH * 2];
+static unsigned char *gRecPlayImg;
+static DWORD gRecPlayT0, gRecPlayMs;
+
+static void RecInit(void)
+{
+    if (!gRecCsInit) { InitializeCriticalSection(&gRecCs); gRecCsInit = 1; }
+}
+
+static int TrackPush(RecTrack *t, const short *st, size_t fr)
+{
+    if (t->n + fr > REC_MAX_FRAMES) { fr = REC_MAX_FRAMES > t->n ? REC_MAX_FRAMES - t->n : 0; InterlockedExchange(&gRecFull, 1); }
+    if (!fr) return 0;
+    if (t->n + fr > t->cap) {
+        size_t nc = t->cap ? t->cap * 2 : (size_t)INS_RATE * 30;
+        short *np;
+        if (nc < t->n + fr) nc = t->n + fr;
+        if (nc > REC_MAX_FRAMES) nc = REC_MAX_FRAMES;
+        np = (short *)realloc(t->d, nc * 2 * sizeof(short));
+        if (!np) { InterlockedExchange(&gRecFull, 1); return 0; }
+        t->d = np;
+        t->cap = nc;
+    }
+    memcpy(t->d + t->n * 2, st, fr * 2 * sizeof(short));
+    t->n += fr;
+    return 1;
+}
+
+static void RecAppend(RecTrack *t, const short *st, size_t fr)
+{
+    EnterCriticalSection(&gRecCs);
+    TrackPush(t, st, fr);
+    LeaveCriticalSection(&gRecCs);
+}
+
+static void TrackFree(RecTrack *t) { free(t->d); t->d = NULL; t->n = t->cap = 0; }
+
+static void RecClearTake(void)
+{
+    RecInit();
+    EnterCriticalSection(&gRecCs);
+    TrackFree(&gRecIns);
+    TrackFree(&gRecMic);
+    LeaveCriticalSection(&gRecCs);
+    gRecKind = 0;
+    gRecSaved = 0;
+}
+
+static int RecHasUnsaved(void) { return (gRecIns.n || gRecMic.n) && !gRecSaved; }
+
+static int RecDiscardOk(HWND owner)
+{
+    if (!RecHasUnsaved()) return 1;
+    return MessageBoxW(owner, L"The last recording has not been saved. Start a new one and lose it?", APP_NAME, MB_YESNO | MB_ICONQUESTION) == IDYES;
+}
+
+static int RecPeak(const RecTrack *t)
+{
+    size_t i, m = t->n * 2;
+    int p = 0;
+    for (i = 0; i < m; i++) { int v = t->d[i]; if (v < 0) v = -v; if (v > p) p = v; }
+    return p;
+}
+
+/* a WAV file in memory: header filled in, the caller writes the samples at img + 44 */
+static void Put32(unsigned char *p, unsigned v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24); }
+
+static unsigned char *RecWavNew(size_t frames, size_t *size)
+{
+    size_t bytes = frames * 4;
+    unsigned char *p = (unsigned char *)malloc(44 + bytes);
+    if (!p) return NULL;
+    memcpy(p, "RIFF", 4); Put32(p + 4, (unsigned)(36 + bytes));
+    memcpy(p + 8, "WAVEfmt ", 8); Put32(p + 16, 16);
+    p[20] = 1; p[21] = 0; p[22] = 2; p[23] = 0;
+    Put32(p + 24, INS_RATE); Put32(p + 28, INS_RATE * 4);
+    p[32] = 4; p[33] = 0; p[34] = 16; p[35] = 0;
+    memcpy(p + 36, "data", 4); Put32(p + 40, (unsigned)bytes);
+    *size = 44 + bytes;
+    return p;
+}
+
+static int RecWriteFile(const wchar_t *path, const unsigned char *img, size_t size)
+{
+    HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    size_t off = 0;
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    while (off < size) {
+        DWORD w = 0, chunk = (DWORD)((size - off) > (1u << 20) ? (1u << 20) : (size - off));
+        if (!WriteFile(f, img + off, chunk, &w, NULL) || !w) { CloseHandle(f); return 0; }
+        off += w;
+    }
+    CloseHandle(f);
+    return 1;
+}
+
+static int RecAskPath(HWND owner, const wchar_t *what, wchar_t *dst, int n)
+{
+    OPENFILENAMEW ofn;
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    Fmt(dst, (size_t)n, L"%ls %04d-%02d-%02d %02d-%02d.wav", what, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute);
+    memset(&ofn, 0, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = owner;
+    ofn.lpstrFilter = L"WAV audio (*.wav)\0*.wav\0All files\0*.*\0";
+    ofn.lpstrFile = dst;
+    ofn.nMaxFile = (DWORD)n;
+    ofn.lpstrDefExt = L"wav";
+    ofn.lpstrTitle = L"Save the recording";
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    return GetSaveFileNameW(&ofn);
+}
+
+/* listening back to a take: the WAV image is played from memory */
+static void RecStopPlay(void)
+{
+    PlaySoundW(NULL, NULL, 0);
+    free(gRecPlayImg);
+    gRecPlayImg = NULL;
+    gRecPlayMs = 0;
+}
+
+static int RecIsPlaying(void) { return gRecPlayImg && (GetTickCount() - gRecPlayT0) < gRecPlayMs; }
+
+static int RecPlayImage(unsigned char *img, size_t frames)
+{
+    RecStopPlay();
+    gRecPlayImg = img;
+    gRecPlayT0 = GetTickCount();
+    gRecPlayMs = (DWORD)((unsigned long long)frames * 1000ull / INS_RATE) + 400;
+    if (!PlaySoundW((LPCWSTR)img, NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT)) { RecStopPlay(); return 0; }
+    return 1;
+}
+
+/* the microphone: waveIn, mono 16-bit, copied into the take as stereo */
+#define MIC_FR 2048
+#define MIC_NB 4
+static HWAVEIN gMicWi;
+static WAVEHDR gMicHdr[MIC_NB];
+static short gMicBuf[MIC_NB][MIC_FR], gMicSt[MIC_FR * 2];
+static HANDLE gMicEvt, gMicThread;
+static volatile LONG gMicRun;
+static int gMicNext;
+
+static void MicDrain(void)
+{
+    int guard = 0;
+    while (guard++ < MIC_NB && (gMicHdr[gMicNext].dwFlags & WHDR_DONE)) {
+        WAVEHDR *h = &gMicHdr[gMicNext];
+        size_t fr = h->dwBytesRecorded / 2, i;
+        if (fr > MIC_FR) fr = MIC_FR;
+        for (i = 0; i < fr; i++) { gMicSt[2 * i] = gMicBuf[gMicNext][i]; gMicSt[2 * i + 1] = gMicBuf[gMicNext][i]; }
+        if (fr) RecAppend(&gRecMic, gMicSt, fr);
+        if (gMicRun) { h->dwBytesRecorded = 0; waveInAddBuffer(gMicWi, h, sizeof(WAVEHDR)); }
+        gMicNext = (gMicNext + 1) % MIC_NB;
+    }
+}
+
+static DWORD WINAPI MicThread(LPVOID p)
+{
+    (void)p;
+    while (gMicRun) {
+        WaitForSingleObject(gMicEvt, 100);
+        MicDrain();
+    }
+    return 0;
+}
+
+static void MicStop(void)
+{
+    int i;
+    if (!gMicWi && !gMicThread) return;
+    InterlockedExchange(&gMicRun, 0);
+    if (gMicEvt) SetEvent(gMicEvt);
+    if (gMicThread) { WaitForSingleObject(gMicThread, 2000); CloseHandle(gMicThread); gMicThread = NULL; }
+    if (gMicWi) {
+        waveInStop(gMicWi);
+        waveInReset(gMicWi);
+        MicDrain();                                             /* the last, partly filled buffer */
+        for (i = 0; i < MIC_NB; i++) waveInUnprepareHeader(gMicWi, &gMicHdr[i], sizeof(WAVEHDR));
+        waveInClose(gMicWi);
+        gMicWi = NULL;
+    }
+    if (gMicEvt) { CloseHandle(gMicEvt); gMicEvt = NULL; }
+}
+
+static int MicStart(UINT dev)
+{
+    WAVEFORMATEX wf;
+    int i;
+    gMicEvt = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (!gMicEvt) return 0;
+    memset(&wf, 0, sizeof(wf));
+    wf.wFormatTag = WAVE_FORMAT_PCM;
+    wf.nChannels = 1;
+    wf.nSamplesPerSec = INS_RATE;
+    wf.wBitsPerSample = 16;
+    wf.nBlockAlign = 2;
+    wf.nAvgBytesPerSec = INS_RATE * 2;
+    if (waveInOpen(&gMicWi, dev, &wf, (DWORD_PTR)gMicEvt, 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) {
+        gMicWi = NULL;
+        CloseHandle(gMicEvt);
+        gMicEvt = NULL;
+        return 0;
+    }
+    for (i = 0; i < MIC_NB; i++) {
+        memset(&gMicHdr[i], 0, sizeof(WAVEHDR));
+        gMicHdr[i].lpData = (LPSTR)gMicBuf[i];
+        gMicHdr[i].dwBufferLength = sizeof(gMicBuf[i]);
+        waveInPrepareHeader(gMicWi, &gMicHdr[i], sizeof(WAVEHDR));
+        waveInAddBuffer(gMicWi, &gMicHdr[i], sizeof(WAVEHDR));
+    }
+    gMicNext = 0;
+    InterlockedExchange(&gMicRun, 1);
+    gMicThread = CreateThread(NULL, 0, MicThread, NULL, 0, NULL);
+    if (!gMicThread) { MicStop(); return 0; }
+    waveInStart(gMicWi);
+    return 1;
+}
+
+/* the song as 44100 Hz stereo 16-bit, for the mix. Returns 1 when it could be decoded. */
+static int RecDecodeSong(const wchar_t *path)
+{
+    IMFSourceReader *rd = NULL;
+    IMFMediaType *mt = NULL;
+    int ok = 0;
+    HRESULT hr;
+    TrackFree(&gRecSong);
+    gRecDecPath[0] = 0;
+    if (FAILED(MFCreateSourceReaderFromURL(path, NULL, &rd)) || !rd) return 0;
+    rd->lpVtbl->SetStreamSelection(rd, MF_SOURCE_READER_ALL_STREAMS, FALSE);
+    if (FAILED(rd->lpVtbl->SetStreamSelection(rd, MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE))) goto done;
+    if (FAILED(MFCreateMediaType(&mt)) || !mt) goto done;
+    mt->lpVtbl->SetGUID(mt, &MF_MT_MAJOR_TYPE, &MFMediaType_Audio);
+    mt->lpVtbl->SetGUID(mt, &MF_MT_SUBTYPE, &MFAudioFormat_PCM);
+    mt->lpVtbl->SetUINT32(mt, &MF_MT_AUDIO_NUM_CHANNELS, 2);
+    mt->lpVtbl->SetUINT32(mt, &MF_MT_AUDIO_SAMPLES_PER_SECOND, INS_RATE);
+    mt->lpVtbl->SetUINT32(mt, &MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+    mt->lpVtbl->SetUINT32(mt, &MF_MT_AUDIO_BLOCK_ALIGNMENT, 4);
+    mt->lpVtbl->SetUINT32(mt, &MF_MT_AUDIO_AVG_BYTES_PER_SECOND, INS_RATE * 4);
+    mt->lpVtbl->SetUINT32(mt, &MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE);
+    hr = rd->lpVtbl->SetCurrentMediaType(rd, MF_SOURCE_READER_FIRST_AUDIO_STREAM, NULL, mt);
+    mt->lpVtbl->Release(mt);
+    mt = NULL;
+    if (FAILED(hr)) goto done;
+    for (;;) {
+        IMFSample *s = NULL;
+        DWORD fl = 0;
+        LONGLONG ts = 0;
+        if (FAILED(rd->lpVtbl->ReadSample(rd, MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, NULL, &fl, &ts, &s))) break;
+        if (s) {
+            IMFMediaBuffer *b = NULL;
+            if (SUCCEEDED(s->lpVtbl->ConvertToContiguousBuffer(s, &b)) && b) {
+                BYTE *d = NULL;
+                DWORD len = 0;
+                if (SUCCEEDED(b->lpVtbl->Lock(b, &d, NULL, &len)) && d) {
+                    TrackPush(&gRecSong, (const short *)d, len / 4);
+                    b->lpVtbl->Unlock(b);
+                }
+                b->lpVtbl->Release(b);
+            }
+            s->lpVtbl->Release(s);
+        }
+        if (fl & MF_SOURCE_READERF_ENDOFSTREAM) { ok = 1; break; }
+        if (fl & MF_SOURCE_READERF_ERROR) break;
+        if (gRecSong.n >= REC_MAX_FRAMES) { ok = 1; break; }
+    }
+done:
+    if (mt) mt->lpVtbl->Release(mt);
+    rd->lpVtbl->Release(rd);
+    if (ok && gRecSong.n) lstrcpynW(gRecDecPath, path, MAX_PATH * 2);
+    else { TrackFree(&gRecSong); ok = 0; }
+    return ok;
+}
+
+/* mix the take (and the song) into a WAV image. useSong 0 = only what was recorded. shiftMs moves the recording later (plus) or earlier (minus). */
+typedef struct { float sv, mv; long shift, lag; int useSong; } RecMixCfg;
+
+static void RecMixAt(const RecMixCfg *c, long i, float *l, float *r)
+{
+    float a = 0.0f, b = 0.0f;
+    long k;
+    if (c->useSong) {
+        k = i - c->lag;
+        if (k >= 0 && (size_t)k < gRecSong.n) { a += gRecSong.d[2 * k] * c->sv; b += gRecSong.d[2 * k + 1] * c->sv; }
+    }
+    k = i - c->shift;
+    if (k >= 0 && (size_t)k < gRecMic.n) { a += gRecMic.d[2 * k] * c->mv; b += gRecMic.d[2 * k + 1] * c->mv; }
+    if (k >= 0 && (size_t)k < gRecIns.n) { a += gRecIns.d[2 * k] * c->mv; b += gRecIns.d[2 * k + 1] * c->mv; }
+    *l = a;
+    *r = b;
+}
+
+static unsigned char *RecBuildMix(int useSong, float sv, float mv, int shiftMs, size_t *size, size_t *framesOut)
+{
+    RecMixCfg c;
+    size_t len, i;
+    float peak = 0.0f, g = 1.0f, l, r;
+    unsigned char *img;
+    short *o;
+    c.useSong = useSong; c.sv = sv; c.mv = mv;
+    c.shift = useSong ? (long)((long long)shiftMs * INS_RATE / 1000) : 0;
+    c.lag = useSong ? (long)((unsigned long long)gRecLagMs * INS_RATE / 1000) : 0;
+    len = gRecMic.n > gRecIns.n ? gRecMic.n : gRecIns.n;
+    if (c.shift > 0) len += (size_t)c.shift;
+    if (!len) return NULL;
+    for (i = 0; i < len; i++) {
+        RecMixAt(&c, (long)i, &l, &r);
+        if (l < 0) l = -l;
+        if (r < 0) r = -r;
+        if (l > peak) peak = l;
+        if (r > peak) peak = r;
+    }
+    if (peak > 32000.0f) g = 32000.0f / peak;                  /* only turned down when it would clip, never turned up */
+    img = RecWavNew(len, size);
+    if (!img) return NULL;
+    o = (short *)(img + 44);
+    for (i = 0; i < len; i++) {
+        RecMixAt(&c, (long)i, &l, &r);
+        o[2 * i] = (short)(l * g);
+        o[2 * i + 1] = (short)(r * g);
+    }
+    *framesOut = len;
+    return img;
+}
+
+/* ---- the Instruments window: sound output, keys and controls */
+#define INS_FR 512                      /* frames per buffer: 4 buffers of 11.6 ms, about 46 ms from key to sound */
+#define INS_NB 4
+enum { IDIN_LIST = 9401, IDIN_VOL, IDIN_HELP, IDIN_CLOSE, IDIN_REC, IDIN_PLAYBACK, IDIN_SAVE };
+
+static HWND hIns, hInsList, hInsVol, hInsHelp, hInsRecBtn;
+static HWAVEOUT gInsWo;
+static WAVEHDR gInsHdr[INS_NB];
+static short gInsBuf[INS_NB][INS_FR * 2];
+static HANDLE gInsEvt, gInsThread;
+static volatile LONG gInsRun;
+static CRITICAL_SECTION gInsCs;
+static int gInsCsInit;
+
+/* names shown in the list, and the names the screen reader says (the Tamil letters are written as codes so this file stays plain ASCII) */
+static const wchar_t *kInsName[INS_N] = {
+    L"Piano", L"Tabla", L"Violin", L"Flute", L"Drum set",
+    L"Mridangam (\x0BAE\x0BBF\x0BB0\x0BC1\x0BA4\x0B99\x0BCD\x0B95\x0BAE\x0BCD)"
+};
+static const wchar_t *kInsSay[INS_N] = { L"Piano", L"Tabla", L"Violin", L"Flute", L"Drum set", L"Mridangam" };
+#define INS_FOOT L"\r\n\r\n1 Piano, 2 Tabla, 3 Violin, 4 Flute, 5 Drum set, 6 Mridangam: choose the instrument.\r\nZ lower octave, X higher octave (piano, violin and flute).\r\nVolume: Alt+V.   Close: Esc.\r\nRecord your playing: F9 starts and stops, F8 plays it back, F7 saves it as a WAV file."
+static const wchar_t *kInsHelp[INS_N] = {
+    L"PIANO\r\nWhite keys: A S D F G H J K L ; are C D E F G A B C D E.\r\nBlack keys: W E T Y U O P are C# D# F# G# A# C# D#.\r\nHold a key and the note rings on; let it go and the damper stops it. Low notes sound on the left, high notes on the right." INS_FOOT,
+    L"TABLA\r\nA Dha (Na and Ge together)\r\nS Dhin (Tin and Ge together)\r\nD Na (the rim of the right drum)\r\nF Tin (the rim, ringing)\r\nG Tun (open, ringing)\r\nH Te (a dead, short stroke)\r\nJ Ge (the bass drum, open)\r\nK Ke (the bass drum, a slap)\r\nThe right drum (dayan) is in the right speaker, the left bass drum (bayan) in the left one. The black keys play nothing." INS_FOOT,
+    L"VIOLIN\r\nThe same keys as the piano: A S D F G H J K L ; and W E T Y U O P.\r\nHold a key to keep bowing. The vibrato grows after a moment. Let the key go and the note fades out." INS_FOOT,
+    L"FLUTE\r\nThe same keys as the piano: A S D F G H J K L ; and W E T Y U O P. The flute starts one octave higher.\r\nHold a key to keep blowing. A soft breath is heard at the start of each note. Let the key go and the note fades out." INS_FOOT,
+    L"DRUM SET\r\nA Kick drum\r\nS Snare drum\r\nD Closed hi-hat\r\nF Open hi-hat\r\nG High tom\r\nH Mid tom\r\nJ Floor tom\r\nK Crash cymbal\r\nL Ride cymbal\r\n; Side stick (rim click)\r\nW Hand clap\r\nE Cowbell\r\nT Splash cymbal\r\nThe toms and cymbals are spread from left to right like a real kit. Y U O P play nothing." INS_FOOT,
+    L"MRIDANGAM\r\nThe South Indian double-headed drum. The right head is tuned to D, the left head gives the bass.\r\nA Tha (a crisp stroke on the rim)\r\nS Thi (the rim, a bright ring)\r\nD Nam (a soft ring)\r\nF Din (open and resonant)\r\nG Ta (a dead slap)\r\nH Thom (the bass head, the pitch rises)\r\nJ Dheem (the bass head and Din together)\r\nK Chapu (a dead slap on the bass head)\r\nThe right head is in the right speaker and the bass head in the left one. The black keys play nothing." INS_FOOT
+};
+
+static DWORD WINAPI InsThread(LPVOID p)
+{
+    int i;
+    (void)p;
+    while (gInsRun) {
+        WaitForSingleObject(gInsEvt, 100);
+        for (i = 0; i < INS_NB && gInsRun; i++) {
+            if (gInsHdr[i].dwFlags & WHDR_DONE) {
+                EnterCriticalSection(&gInsCs);
+                InsRender(gInsBuf[i], INS_FR);
+                LeaveCriticalSection(&gInsCs);
+                if (gRecOn && gRecInsOn) RecAppend(&gRecIns, gInsBuf[i], INS_FR);      /* what is heard is what is recorded */
+                waveOutWrite(gInsWo, &gInsHdr[i], sizeof(WAVEHDR));
+            }
+        }
+    }
+    return 0;
+}
+
+static void InsAudioStop(void)
+{
+    int i;
+    InterlockedExchange(&gInsRun, 0);
+    if (gInsEvt) SetEvent(gInsEvt);
+    if (gInsThread) { WaitForSingleObject(gInsThread, 2000); CloseHandle(gInsThread); gInsThread = NULL; }
+    if (gInsWo) {
+        waveOutReset(gInsWo);
+        for (i = 0; i < INS_NB; i++) waveOutUnprepareHeader(gInsWo, &gInsHdr[i], sizeof(WAVEHDR));
+        waveOutClose(gInsWo);
+        gInsWo = NULL;
+    }
+    if (gInsEvt) { CloseHandle(gInsEvt); gInsEvt = NULL; }
+}
+
+static int InsAudioStart(void)
+{
+    WAVEFORMATEX wf;
+    int i;
+    if (!gInsCsInit) { InitializeCriticalSection(&gInsCs); gInsCsInit = 1; }
+    InsMute();
+    gInsEvt = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (!gInsEvt) return 0;
+    memset(&wf, 0, sizeof(wf));
+    wf.wFormatTag = WAVE_FORMAT_PCM;
+    wf.nChannels = 2;
+    wf.nSamplesPerSec = INS_RATE;
+    wf.wBitsPerSample = 16;
+    wf.nBlockAlign = 4;
+    wf.nAvgBytesPerSec = INS_RATE * 4;
+    if (waveOutOpen(&gInsWo, WAVE_MAPPER, &wf, (DWORD_PTR)gInsEvt, 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) {
+        gInsWo = NULL;
+        CloseHandle(gInsEvt);
+        gInsEvt = NULL;
+        return 0;
+    }
+    for (i = 0; i < INS_NB; i++) {
+        memset(&gInsHdr[i], 0, sizeof(WAVEHDR));
+        memset(gInsBuf[i], 0, sizeof(gInsBuf[i]));
+        gInsHdr[i].lpData = (LPSTR)gInsBuf[i];
+        gInsHdr[i].dwBufferLength = sizeof(gInsBuf[i]);
+        waveOutPrepareHeader(gInsWo, &gInsHdr[i], sizeof(WAVEHDR));
+        waveOutWrite(gInsWo, &gInsHdr[i], sizeof(WAVEHDR));
+    }
+    InterlockedExchange(&gInsRun, 1);
+    gInsThread = CreateThread(NULL, 0, InsThread, NULL, 0, NULL);
+    if (!gInsThread) { InsAudioStop(); return 0; }
+    return 1;
+}
+
+static void InsSetInst(int i, int speak)
+{
+    if (i < 0 || i >= INS_N || !hIns) return;
+    EnterCriticalSection(&gInsCs);
+    InsReleaseAll();
+    gInsInst = i;
+    LeaveCriticalSection(&gInsCs);
+    if ((int)SendMessageW(hInsList, LB_GETCURSEL, 0, 0) != i) SendMessageW(hInsList, LB_SETCURSEL, (WPARAM)i, 0);
+    SetWindowTextW(hInsHelp, kInsHelp[i]);
+    if (speak) SpeakViaReader(kInsSay[i]);
+}
+
+static void InsOctave(int d)
+{
+    wchar_t t[80];
+    if (gInsInst == INS_TABLA || gInsInst == INS_DRUMS || gInsInst == INS_MRIDANGAM) { SpeakViaReader(L"This instrument has no octaves."); return; }
+    EnterCriticalSection(&gInsCs);
+    gInsOct += d;
+    if (gInsOct > 2) gInsOct = 2;
+    if (gInsOct < -2) gInsOct = -2;
+    InsReleaseAll();
+    LeaveCriticalSection(&gInsCs);
+    Fmt(t, 80, L"Octave %d", 4 + gInsOct + (gInsInst == INS_FLUTE ? 1 : 0));
+    SpeakViaReader(t);
+}
+
+/* ---- recording what is played on the instruments: F9 starts and stops, F8 plays it back, F7 saves it as a WAV file */
+static void InsRecSetButton(void)
+{
+    if (hInsRecBtn) SetWindowTextW(hInsRecBtn, gRecOn ? L"Stop &recording (F9)" : L"&Record (F9)");
+}
+
+static void InsRecToggle(void)
+{
+    wchar_t t[220];
+    if (gRecOn && gRecKind == 2) { SpeakViaReader(L"The studio recording is running. Stop it first in the Studio recording window."); return; }
+    RecInit();
+    if (!gRecOn) {
+        if (!RecDiscardOk(hIns)) return;
+        RecStopPlay();
+        RecClearTake();
+        gRecKind = 1;
+        InterlockedExchange(&gRecFull, 0);
+        InterlockedExchange(&gRecInsOn, 1);
+        InterlockedExchange(&gRecOn, 1);
+        InsRecSetButton();
+        SpeakViaReader(L"Recording. Play now. F9 stops.");
+    } else {
+        unsigned long secs;
+        InterlockedExchange(&gRecOn, 0);
+        InsRecSetButton();
+        secs = (unsigned long)((gRecIns.n + INS_RATE / 2) / INS_RATE);
+        if (!gRecIns.n) SpeakViaReader(L"Recording stopped. Nothing was played.");
+        else {
+            Fmt(t, 220, L"Recording stopped, %lu seconds. F8 plays it back. F7 saves it.%ls", secs,
+                gRecFull ? L" The 10 minute limit was reached." : L"");
+            SpeakViaReader(t);
+        }
+    }
+}
+
+static void InsRecPlay(void)
+{
+    unsigned char *img;
+    size_t size, fr;
+    if (gRecOn) { SpeakViaReader(L"Stop the recording first with F9."); return; }
+    if (gRecKind != 1 || !gRecIns.n) { SpeakViaReader(L"There is no instrument recording yet. Press F9 to record."); return; }
+    if (RecIsPlaying()) { RecStopPlay(); SpeakViaReader(L"Stopped."); return; }
+    img = RecBuildMix(0, 0.0f, 1.0f, 0, &size, &fr);
+    if (!img) { SpeakViaReader(L"The recording could not be played."); return; }
+    if (!RecPlayImage(img, fr)) { free(img); SpeakViaReader(L"The recording could not be played."); return; }
+    SpeakViaReader(L"Playing the recording. F8 again stops it.");
+}
+
+static int InsRecSave(void)
+{
+    wchar_t p[MAX_PATH];
+    unsigned char *img;
+    size_t size, fr;
+    int ok;
+    if (gRecOn && gRecKind == 1) InsRecToggle();
+    if (gRecKind != 1 || !gRecIns.n) { SpeakViaReader(L"There is no instrument recording yet. Press F9 to record."); return 0; }
+    if (!RecAskPath(hIns, L"Instrument recording", p, MAX_PATH)) return 0;
+    img = RecBuildMix(0, 0.0f, 1.0f, 0, &size, &fr);
+    if (!img) { MessageBoxW(hIns, L"There is not enough memory to save the recording.", APP_NAME, MB_OK | MB_ICONWARNING); return 0; }
+    ok = RecWriteFile(p, img, size);
+    free(img);
+    if (ok) { gRecSaved = 1; SpeakViaReader(L"Recording saved."); }
+    else MessageBoxW(hIns, L"The recording could not be saved. Choose another folder.", APP_NAME, MB_OK | MB_ICONWARNING);
+    return ok;
+}
+
+/* closing the window: stop recording, and offer to save a take that has not been saved */
+static void InsRequestClose(HWND h)
+{
+    if (gRecOn && gRecKind == 1) InsRecToggle();
+    RecStopPlay();
+    if (gRecKind == 1 && RecHasUnsaved()) {
+        int r = MessageBoxW(h, L"Save the instrument recording before closing?\n\nYes: choose where to save it.\nNo: throw the recording away.\nCancel: keep this window open.",
+                            APP_NAME, MB_YESNOCANCEL | MB_ICONQUESTION);
+        if (r == IDCANCEL) return;
+        if (r == IDYES && !InsRecSave()) return;
+    }
+    DestroyWindow(h);
+}
+
+/* notes and instrument keys of the Instruments window. Called from the message loop before the dialog handling, so the
+ * letter keys play notes even when the instrument list has the focus. Ctrl+letter and Alt+letter keep their normal use. */
+static int InsKey(const MSG *m)
+{
+    int vk, down, repeat;
+    if (!hIns || (m->message != WM_KEYDOWN && m->message != WM_KEYUP)) return 0;
+    if (GetAncestor(m->hwnd, GA_ROOT) != hIns) return 0;
+    if (GetKeyState(VK_CONTROL) & 0x8000) return 0;
+    vk = (int)m->wParam;
+    down = (m->message == WM_KEYDOWN);
+    repeat = (m->lParam & 0x40000000) != 0;
+    if (vk == VK_F9 || vk == VK_F8 || vk == VK_F7) {
+        if (down && !repeat) { if (vk == VK_F9) InsRecToggle(); else if (vk == VK_F8) InsRecPlay(); else InsRecSave(); }
+        return 1;
+    }
+    if (InsKeySemi(vk) >= 0) {
+        EnterCriticalSection(&gInsCs);
+        if (down) { if (!repeat) InsPlayKey(vk); }
+        else InsRelease(vk);
+        LeaveCriticalSection(&gInsCs);
+        return 1;
+    }
+    if (down && vk >= '1' && vk <= '0' + INS_N) { if (!repeat) InsSetInst(vk - '1', 1); return 1; }
+    if (down && (vk == 'Z' || vk == 'X')) { if (!repeat) InsOctave(vk == 'X' ? 1 : -1); return 1; }
+    return 0;
+}
+
+static LRESULT CALLBACK InsProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_COMMAND:
+        switch (LOWORD(wp)) {
+        case IDIN_LIST:
+            if (HIWORD(wp) == LBN_SELCHANGE) InsSetInst((int)SendMessageW(hInsList, LB_GETCURSEL, 0, 0), 0);
+            break;
+        case IDIN_REC:      InsRecToggle(); break;
+        case IDIN_PLAYBACK: InsRecPlay(); break;
+        case IDIN_SAVE:     InsRecSave(); break;
+        case IDIN_CLOSE:
+        case IDCANCEL:
+            InsRequestClose(h);
+            break;
+        }
+        return 0;
+    case WM_TIMER:                                              /* the 10 minute limit was reached: stop by itself */
+        if (gRecOn && gRecKind == 1 && gRecFull) InsRecToggle();
+        return 0;
+    case WM_HSCROLL:
+        if ((HWND)lp == hInsVol) gInsVol = (float)SendMessageW(hInsVol, TBM_GETPOS, 0, 0) / 100.0f;
+        return 0;
+    case WM_ACTIVATE:
+        if (LOWORD(wp) == WA_INACTIVE && gInsCsInit) {          /* never leave a note hanging when the window loses the keyboard */
+            EnterCriticalSection(&gInsCs);
+            InsReleaseAll();
+            LeaveCriticalSection(&gInsCs);
+        }
+        break;
+    case WM_CLOSE:
+        InsRequestClose(h);
+        return 0;
+    case WM_DESTROY:
+        KillTimer(h, 1);
+        if (gRecOn && gRecKind == 1) InterlockedExchange(&gRecOn, 0);
+        RecStopPlay();
+        if (gRecKind == 1) RecClearTake();
+        InsAudioStop();
+        hIns = hInsList = hInsVol = hInsHelp = hInsRecBtn = NULL;
+        if (hMain) SetForegroundWindow(hMain);
+        return 0;
+    }
+    return DefWindowProcW(h, msg, wp, lp);
+}
+
+static void ShowInstruments(void)
+{
+    RECT r;
+    int i;
+    wchar_t t[40];
+    if (hIns) { SetForegroundWindow(hIns); return; }
+    RecInit();
+    if (!InsAudioStart()) {
+        MessageBoxW(hMain, L"The sound output could not be opened for the instruments.", APP_NAME, MB_OK | MB_ICONWARNING);
+        return;
+    }
+    r.left = 0; r.top = 0; r.right = 560; r.bottom = 610;
+    AdjustWindowRectEx(&r, WS_CAPTION | WS_SYSMENU, FALSE, 0);
+    hIns = CreateWindowExW(0, L"BKInsWin", L"Instruments: piano, tabla, violin, flute, drum set and mridangam", WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+                           CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, hMain, NULL, gInst, NULL);
+    if (!hIns) { InsAudioStop(); return; }
+    /* the label right before a control names it; creation order is the Tab order */
+    CreateWindowExW(0, L"STATIC", L"&Instrument (or press 1 to 6):", WS_CHILD | WS_VISIBLE | SS_LEFT, 12, 10, 530, 22, hIns, NULL, gInst, NULL);
+    hInsList = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
+                               12, 34, 530, 140, hIns, (HMENU)(INT_PTR)IDIN_LIST, gInst, NULL);
+    for (i = 0; i < INS_N; i++) {
+        Fmt(t, 40, L"%d. %ls", i + 1, kInsName[i]);
+        SendMessageW(hInsList, LB_ADDSTRING, 0, (LPARAM)t);
+    }
+    CreateWindowExW(0, L"STATIC", L"&Volume:", WS_CHILD | WS_VISIBLE | SS_LEFT, 12, 182, 530, 22, hIns, NULL, gInst, NULL);
+    hInsVol = CreateWindowExW(0, TRACKBAR_CLASSW, L"Volume", WS_CHILD | WS_VISIBLE | TBS_HORZ | TBS_NOTICKS | WS_TABSTOP,
+                              12, 204, 530, 28, hIns, (HMENU)(INT_PTR)IDIN_VOL, gInst, NULL);
+    SendMessageW(hInsVol, TBM_SETRANGE, TRUE, MAKELONG(0, 100));
+    SendMessageW(hInsVol, TBM_SETLINESIZE, 0, 5);
+    SendMessageW(hInsVol, TBM_SETPAGESIZE, 0, 10);
+    SendMessageW(hInsVol, TBM_SETPOS, TRUE, (LPARAM)(gInsVol * 100.0f + 0.5f));
+    CreateWindowExW(0, L"STATIC", L"Keys for this instrument:", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, 12, 242, 530, 22, hIns, NULL, gInst, NULL);
+    hInsHelp = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
+                               12, 266, 530, 220, hIns, (HMENU)(INT_PTR)IDIN_HELP, gInst, NULL);
+    hInsRecBtn = CreateWindowExW(0, L"BUTTON", L"&Record (F9)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 12, 496, 170, 32, hIns, (HMENU)(INT_PTR)IDIN_REC, gInst, NULL);
+    CreateWindowExW(0, L"BUTTON", L"Play &back (F8)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 190, 496, 170, 32, hIns, (HMENU)(INT_PTR)IDIN_PLAYBACK, gInst, NULL);
+    CreateWindowExW(0, L"BUTTON", L"&Save recording (F7)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 368, 496, 174, 32, hIns, (HMENU)(INT_PTR)IDIN_SAVE, gInst, NULL);
+    CreateWindowExW(0, L"BUTTON", L"&Close", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 12, 548, 120, 32, hIns, (HMENU)(INT_PTR)IDIN_CLOSE, gInst, NULL);
+    EnumChildWindows(hIns, SetFontProc, (LPARAM)gFont);
+    SendMessageW(hInsList, LB_SETCURSEL, (WPARAM)gInsInst, 0);
+    SetWindowTextW(hInsHelp, kInsHelp[gInsInst]);
+    SetTimer(hIns, 1, 1000, NULL);
+    SetFocus(hInsList);
+}
+
+/* ---- Studio recording window (Audio menu > Studio recording, Ctrl+Shift+R): record your microphone (and the Instruments window)
+ * while a song plays in the player, then listen to the mix and save it. */
+enum { IDRC_DEV = 9501, IDRC_INS, IDRC_SVOL, IDRC_MVOL, IDRC_TIMING, IDRC_START, IDRC_LISTEN, IDRC_SAVEMIX, IDRC_SAVEVOICE, IDRC_CLOSE, IDRC_INFO };
+static HWND hRec, hRecDev, hRecInsChk, hRecSvol, hRecMvol, hRecTiming, hRecStart, hRecInfo;
+
+#define REC_HELP L"HOW IT WORKS\r\n" \
+    L"1. Put on headphones, so the microphone does not pick up the song.\r\n" \
+    L"2. Press F9 (or Alt+S). The song that is chosen in the main window starts from the beginning, and your microphone is recorded at the same time. Sing or play along. Press F9 again to stop.\r\n" \
+    L"3. If the Instruments window is open and the box is ticked, what you play on the instruments is recorded too.\r\n" \
+    L"4. Alt+L listens to the mix of the song and your recording. Press it again to stop listening.\r\n" \
+    L"5. If your voice sounds early or late, change the timing number and listen again. A number like -100 moves your recording 100 milliseconds earlier, +100 moves it later.\r\n" \
+    L"6. Alt+W saves the whole mix as a WAV file. Alt+O saves only your recording, without the song.\r\n" \
+    L"\r\nWith no songs in the list, only your microphone is recorded. One recording can be 10 minutes long. Esc closes the window."
+
+static void RecInfo(const wchar_t *status)
+{
+    static wchar_t buf[2400];
+    Fmt(buf, 2400, L"STATUS: %ls\r\n\r\n%ls", status, REC_HELP);
+    if (hRecInfo) SetWindowTextW(hRecInfo, buf);
+}
+
+static void RecSay(const wchar_t *t) { RecInfo(t); SpeakViaReader(t); }
+
+static void RecUpdateButtons(void)
+{
+    if (hRecStart) SetWindowTextW(hRecStart, gRecOn ? L"&Stop recording (F9)" : L"&Start recording (F9)");
+}
+
+static int RecTimingMs(void)
+{
+    wchar_t t[32];
+    int v;
+    GetWindowTextW(hRecTiming, t, 32);
+    v = _wtoi(t);
+    if (v > 1000) v = 1000;
+    if (v < -1000) v = -1000;
+    return v;
+}
+
+static void RecStudioStart(void)
+{
+    UINT dev = (UINT)WAVE_MAPPER;
+    int sel, idx = -1;
+    if (gRecOn) { RecSay(L"The instrument recording is running. Stop it first in the Instruments window."); return; }
+    if (!RecDiscardOk(hRec)) return;
+    RecInit();
+    RecStopPlay();
+    sel = (int)SendMessageW(hRecDev, CB_GETCURSEL, 0, 0);
+    if (sel > 0) dev = (UINT)(sel - 1);
+    RecClearTake();
+    gRecKind = 2;
+    InterlockedExchange(&gRecFull, 0);
+    InterlockedExchange(&gRecInsOn, (hIns && SendMessageW(hRecInsChk, BM_GETCHECK, 0, 0) == BST_CHECKED) ? 1 : 0);
+    gRecSongPath[0] = 0;
+    gRecLagMs = 0;
+    if (!MicStart(dev)) {
+        gRecKind = 0;
+        MessageBoxW(hRec, L"The microphone could not be opened. Check that a microphone is connected, that no other program is using it, and that Windows allows microphone access (Settings > Privacy > Microphone).",
+                    APP_NAME, MB_OK | MB_ICONWARNING);
+        return;
+    }
+    gRecT0 = GetTickCount();
+    InterlockedExchange(&gRecOn, 1);
+    if (gN > 0) {
+        idx = gCur >= 0 && gCur < gN ? gCur : 0;
+        lstrcpynW(gRecSongPath, gPl[idx], MAX_PATH * 2);
+        PlayIndex(idx);
+        gRecLagMs = GetTickCount() - gRecT0;
+    }
+    RecUpdateButtons();
+    RecSay(idx >= 0 ? L"Recording. The song is playing. F9 stops." : L"Recording the microphone. F9 stops.");
+}
+
+static void RecStudioStop(void)
+{
+    wchar_t t[400];
+    unsigned long secs;
+    size_t n;
+    InterlockedExchange(&gRecOn, 0);
+    MicStop();
+    if (gRecSongPath[0] && MediaOpen() && gState == ST_PLAY) StopMedia();
+    RecUpdateButtons();
+    n = gRecMic.n > gRecIns.n ? gRecMic.n : gRecIns.n;
+    secs = (unsigned long)((n + INS_RATE / 2) / INS_RATE);
+    if (!n) { RecSay(L"Recording stopped. Nothing was recorded."); return; }
+    if (gRecMic.n && RecPeak(&gRecMic) < 300)
+        Fmt(t, 400, L"Recording stopped, %lu seconds. Almost no sound came from the microphone. Check the microphone in the list, its volume in Windows, and Settings > Privacy > Microphone.", secs);
+    else
+        Fmt(t, 400, L"Recording stopped, %lu seconds.%ls Alt+L listens to the mix. Alt+W saves it.", secs, gRecFull ? L" The 10 minute limit was reached." : L"");
+    RecSay(t);
+}
+
+static void RecStudioToggle(void)
+{
+    if (gRecOn) RecStudioStop(); else RecStudioStart();
+}
+
+/* decode the song when it is needed. Sets *useSong; returns 0 if the person chose to cancel */
+static int RecPrepareSong(int *useSong)
+{
+    *useSong = gRecSongPath[0] != 0;
+    if (!*useSong) return 1;
+    if (gRecDecPath[0] && wcscmp(gRecDecPath, gRecSongPath) == 0 && gRecSong.n) return 1;
+    SpeakViaReader(L"Preparing the mix, please wait.");
+    SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_WAIT));
+    if (RecDecodeSong(gRecSongPath)) { SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_ARROW)); return 1; }
+    SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_ARROW));
+    if (MessageBoxW(hRec, L"The song could not be read for the mix (this kind of file only plays with the VLC engine).\n\nContinue with your recording alone, without the song?",
+                    APP_NAME, MB_YESNO | MB_ICONQUESTION) == IDYES) { *useSong = 0; return 1; }
+    return 0;
+}
+
+static unsigned char *RecStudioMix(int useSong, size_t *size, size_t *fr)
+{
+    float sv = (float)SendMessageW(hRecSvol, TBM_GETPOS, 0, 0) / 100.0f;
+    float mv = (float)SendMessageW(hRecMvol, TBM_GETPOS, 0, 0) / 100.0f;
+    return RecBuildMix(useSong, sv, mv, RecTimingMs(), size, fr);
+}
+
+static int RecNothingToUse(void)
+{
+    if (gRecOn) { RecSay(L"Stop the recording first with F9."); return 1; }
+    if (gRecKind != 2 || (!gRecMic.n && !gRecIns.n)) { RecSay(L"There is no recording yet. Press F9 to record."); return 1; }
+    return 0;
+}
+
+static void RecStudioListen(void)
+{
+    int useSong;
+    unsigned char *img;
+    size_t size, fr;
+    if (RecNothingToUse()) return;
+    if (RecIsPlaying()) { RecStopPlay(); RecSay(L"Stopped listening."); return; }
+    if (!RecPrepareSong(&useSong)) return;
+    img = RecStudioMix(useSong, &size, &fr);
+    if (!img) { RecSay(L"The mix could not be made."); return; }
+    if (!RecPlayImage(img, fr)) { free(img); RecSay(L"The mix could not be played."); return; }
+    RecSay(useSong ? L"Listening to the mix of the song and your recording. Alt+L again stops." : L"Listening to your recording. Alt+L again stops.");
+}
+
+/* whole = 1: the mix with the song; whole = 0: only the recording. Returns 1 when a file was saved. */
+static int RecStudioSave(int whole)
+{
+    wchar_t p[MAX_PATH];
+    int useSong = 0, ok;
+    unsigned char *img;
+    size_t size, fr;
+    if (RecNothingToUse()) return 0;
+    if (whole && !RecPrepareSong(&useSong)) return 0;
+    if (!RecAskPath(hRec, whole ? L"Mix" : L"My recording", p, MAX_PATH)) return 0;
+    img = RecStudioMix(whole ? useSong : 0, &size, &fr);
+    if (!img) { MessageBoxW(hRec, L"There is not enough memory to save the recording.", APP_NAME, MB_OK | MB_ICONWARNING); return 0; }
+    ok = RecWriteFile(p, img, size);
+    free(img);
+    if (ok) { gRecSaved = 1; RecSay(L"Saved."); }
+    else MessageBoxW(hRec, L"The file could not be saved. Choose another folder.", APP_NAME, MB_OK | MB_ICONWARNING);
+    return ok;
+}
+
+static void RecRequestClose(void)
+{
+    if (gRecOn) RecStudioStop();
+    RecStopPlay();
+    if (gRecKind == 2 && RecHasUnsaved()) {
+        int r = MessageBoxW(hRec, L"Save the recording before closing?\n\nYes: save the whole mix.\nNo: throw the recording away.\nCancel: keep this window open.",
+                            APP_NAME, MB_YESNOCANCEL | MB_ICONQUESTION);
+        if (r == IDCANCEL) return;
+        if (r == IDYES && !RecStudioSave(1)) return;
+    }
+    DestroyWindow(hRec);
+}
+
+/* F9 works from anywhere in the window */
+static int RecKey(const MSG *m)
+{
+    if (!hRec || m->message != WM_KEYDOWN || m->wParam != VK_F9) return 0;
+    if (GetAncestor(m->hwnd, GA_ROOT) != hRec) return 0;
+    if (!(m->lParam & 0x40000000)) RecStudioToggle();
+    return 1;
+}
+
+static LRESULT CALLBACK RecProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_COMMAND:
+        switch (LOWORD(wp)) {
+        case IDRC_START:     RecStudioToggle(); break;
+        case IDRC_LISTEN:    RecStudioListen(); break;
+        case IDRC_SAVEMIX:   RecStudioSave(1); break;
+        case IDRC_SAVEVOICE: RecStudioSave(0); break;
+        case IDRC_CLOSE:
+        case IDCANCEL:       RecRequestClose(); break;
+        }
+        return 0;
+    case WM_TIMER:                                              /* the 10 minute limit was reached */
+        if (gRecOn && gRecKind == 2 && gRecFull) RecStudioStop();
+        return 0;
+    case WM_CLOSE:
+        RecRequestClose();
+        return 0;
+    case WM_DESTROY:
+        KillTimer(h, 1);
+        if (gRecOn && gRecKind == 2) { InterlockedExchange(&gRecOn, 0); MicStop(); }
+        RecStopPlay();
+        if (gRecKind == 2) RecClearTake();
+        TrackFree(&gRecSong);
+        gRecDecPath[0] = 0;
+        hRec = hRecDev = hRecInsChk = hRecSvol = hRecMvol = hRecTiming = hRecStart = hRecInfo = NULL;
+        if (hMain) SetForegroundWindow(hMain);
+        return 0;
+    }
+    return DefWindowProcW(h, msg, wp, lp);
+}
+
+static void ShowRecStudio(void)
+{
+    RECT r;
+    UINT i, nd;
+    if (hRec) { SetForegroundWindow(hRec); return; }
+    RecInit();
+    r.left = 0; r.top = 0; r.right = 600; r.bottom = 610;
+    AdjustWindowRectEx(&r, WS_CAPTION | WS_SYSMENU, FALSE, 0);
+    hRec = CreateWindowExW(0, L"BKRecWin", L"Studio recording: record yourself while the song plays", WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+                           CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, hMain, NULL, gInst, NULL);
+    if (!hRec) return;
+    /* the label right before a control names it; creation order is the Tab order */
+    CreateWindowExW(0, L"STATIC", L"&Microphone:", WS_CHILD | WS_VISIBLE | SS_LEFT, 12, 10, 576, 22, hRec, NULL, gInst, NULL);
+    hRecDev = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
+                              12, 34, 576, 200, hRec, (HMENU)(INT_PTR)IDRC_DEV, gInst, NULL);
+    SendMessageW(hRecDev, CB_ADDSTRING, 0, (LPARAM)L"Default microphone");
+    nd = waveInGetNumDevs();
+    for (i = 0; i < nd && i < 16; i++) {
+        WAVEINCAPSW caps;
+        if (waveInGetDevCapsW(i, &caps, sizeof(caps)) == MMSYSERR_NOERROR) SendMessageW(hRecDev, CB_ADDSTRING, 0, (LPARAM)caps.szPname);
+        else SendMessageW(hRecDev, CB_ADDSTRING, 0, (LPARAM)L"Microphone");
+    }
+    SendMessageW(hRecDev, CB_SETCURSEL, 0, 0);
+    hRecInsChk = CreateWindowExW(0, L"BUTTON", L"Also record the &Instruments window (open it first with Ctrl+I)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
+                                 12, 70, 576, 24, hRec, (HMENU)(INT_PTR)IDRC_INS, gInst, NULL);
+    SendMessageW(hRecInsChk, BM_SETCHECK, BST_CHECKED, 0);
+    CreateWindowExW(0, L"STATIC", L"Song &volume in the mix:", WS_CHILD | WS_VISIBLE | SS_LEFT, 12, 104, 576, 22, hRec, NULL, gInst, NULL);
+    hRecSvol = CreateWindowExW(0, TRACKBAR_CLASSW, L"Song volume", WS_CHILD | WS_VISIBLE | TBS_HORZ | TBS_NOTICKS | WS_TABSTOP,
+                               12, 126, 576, 28, hRec, (HMENU)(INT_PTR)IDRC_SVOL, gInst, NULL);
+    SendMessageW(hRecSvol, TBM_SETRANGE, TRUE, MAKELONG(0, 100));
+    SendMessageW(hRecSvol, TBM_SETLINESIZE, 0, 5);
+    SendMessageW(hRecSvol, TBM_SETPAGESIZE, 0, 10);
+    SendMessageW(hRecSvol, TBM_SETPOS, TRUE, 70);
+    CreateWindowExW(0, L"STATIC", L"My &recording volume in the mix:", WS_CHILD | WS_VISIBLE | SS_LEFT, 12, 164, 576, 22, hRec, NULL, gInst, NULL);
+    hRecMvol = CreateWindowExW(0, TRACKBAR_CLASSW, L"My recording volume", WS_CHILD | WS_VISIBLE | TBS_HORZ | TBS_NOTICKS | WS_TABSTOP,
+                               12, 186, 576, 28, hRec, (HMENU)(INT_PTR)IDRC_MVOL, gInst, NULL);
+    SendMessageW(hRecMvol, TBM_SETRANGE, TRUE, MAKELONG(0, 100));
+    SendMessageW(hRecMvol, TBM_SETLINESIZE, 0, 5);
+    SendMessageW(hRecMvol, TBM_SETPAGESIZE, 0, 10);
+    SendMessageW(hRecMvol, TBM_SETPOS, TRUE, 100);
+    CreateWindowExW(0, L"STATIC", L"&Timing of my recording in milliseconds (minus is earlier, plus is later):", WS_CHILD | WS_VISIBLE | SS_LEFT, 12, 224, 576, 22, hRec, NULL, gInst, NULL);
+    hRecTiming = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"0", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+                                 12, 248, 120, 26, hRec, (HMENU)(INT_PTR)IDRC_TIMING, gInst, NULL);
+    hRecStart = CreateWindowExW(0, L"BUTTON", L"&Start recording (F9)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 12, 288, 200, 32, hRec, (HMENU)(INT_PTR)IDRC_START, gInst, NULL);
+    CreateWindowExW(0, L"BUTTON", L"&Listen (again to stop)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 220, 288, 200, 32, hRec, (HMENU)(INT_PTR)IDRC_LISTEN, gInst, NULL);
+    CreateWindowExW(0, L"BUTTON", L"Save the &whole mix...", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 12, 328, 200, 32, hRec, (HMENU)(INT_PTR)IDRC_SAVEMIX, gInst, NULL);
+    CreateWindowExW(0, L"BUTTON", L"Save my recording &only...", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 220, 328, 200, 32, hRec, (HMENU)(INT_PTR)IDRC_SAVEVOICE, gInst, NULL);
+    CreateWindowExW(0, L"BUTTON", L"&Close", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 428, 328, 160, 32, hRec, (HMENU)(INT_PTR)IDRC_CLOSE, gInst, NULL);
+    CreateWindowExW(0, L"STATIC", L"Status and instructions:", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX, 12, 370, 576, 22, hRec, NULL, gInst, NULL);
+    hRecInfo = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
+                               12, 394, 576, 204, hRec, (HMENU)(INT_PTR)IDRC_INFO, gInst, NULL);
+    EnumChildWindows(hRec, SetFontProc, (LPARAM)gFont);
+    RecInfo(L"ready. Press F9 to start recording.");
+    SetTimer(hRec, 1, 1000, NULL);
+    SetFocus(hRecStart);
 }
 
 /* ---- menu commands */
@@ -6175,7 +7599,7 @@ static void ShowSubtitles(void)
  * A username and password are optional and raise the daily download limit.
  * Search words are taken from the video name; language list is the same as on Android. */
 #define OS_BASE      "https://api.opensubtitles.com/api/v1"
-#define OS_AGENT     L"BKMultimediaPlayer v1.0.2"
+#define OS_AGENT     L"BKMultimediaPlayer v1.0.4"
 #define OS_MAXRES    40
 #define OS_MAXBYTES  (3 * 1024 * 1024)
 #define WM_OS_SEARCH (WM_APP + 10)
@@ -7518,6 +8942,8 @@ static HMENU BuildSub(int which)
             AppendMenuW(more, MF_STRING, ID_GP5, L"Sound &mastering...\tM");
             AppendMenuW(m, MF_POPUP, (UINT_PTR)more, L"&More sound effects");
         }
+        AppendMenuW(m, MF_STRING, ID_INSTR, L"&Instruments: piano, tabla, violin, flute, drum set, mridangam...\tCtrl+I");
+        AppendMenuW(m, MF_STRING, ID_RECSTUDIO, L"Studio &recording: record yourself with the song...\tCtrl+Shift+R");
         AppendMenuW(m, MF_SEPARATOR, 0, NULL);
         AppendMenuW(m, MF_STRING, ID_SHUF, L"S&huffle");
         AppendMenuW(m, MF_STRING, ID_REP, L"Rep&eat all");
@@ -7833,13 +9259,13 @@ static const TutPage kTut[] = {
         L"\r\n"
         L"WHAT IS IN THIS GUIDE\r\n"
         L"  Pages 2 to 6: the main screen, adding files, playing, moving in time and volume, the menus.\r\n"
-        L"  Pages 7 to 10: the Audio menu and Sound Studio.\r\n"
-        L"  Pages 11 to 13: the Video menu and video tools.\r\n"
-        L"  Pages 14 and 15: subtitles and online subtitles.\r\n"
-        L"  Pages 16 and 17: YouTube.\r\n"
-        L"  Page 18: settings, backup and updates.\r\n"
-        L"  Pages 19 and 20: every shortcut key in one list.\r\n"
-        L"  Page 21: tips if something does not work.\r\n"
+        L"  Pages 7 to 11: the Audio menu, Sound Studio and the Instruments.\r\n"
+        L"  Pages 12 to 14: the Video menu and video tools.\r\n"
+        L"  Pages 15 and 16: subtitles and online subtitles.\r\n"
+        L"  Pages 17 and 18: YouTube.\r\n"
+        L"  Page 19: settings, backup and updates.\r\n"
+        L"  Pages 20 and 21: every shortcut key in one list.\r\n"
+        L"  Page 22: tips if something does not work.\r\n"
         L"\r\n"
         L"Tip: the shortcut key of every menu item is written at its right in the menu." },
     { L"The main screen",
@@ -7959,6 +9385,7 @@ static const TutPage kTut[] = {
         L"  Sound later, audio delay plus 50 ms (K)\r\n"
         L"\r\n"
         L"SOUND STUDIO ITEMS\r\n"
+        L"  Instruments: piano, tabla, violin, flute, drum set, mridangam (Ctrl+I)\r\n"
         L"  Equaliser (E), Reverb (R), Echo and surround echo (C), Subwoofer (W), Special effects (X), Stereo options (B)\r\n"
         L"  More sound effects submenu: Virtualizer 3D (V), Bass boost (L), Amplifier (A), Speaker delay (D), Surround 5.1, 7.1, 9.1 (Z), Sound mastering (M)\r\n"
         L"\r\n"
@@ -7966,7 +9393,7 @@ static const TutPage kTut[] = {
         L"  Shuffle and Repeat all. These are the same two check boxes as on the main screen, and are ticked when on.\r\n"
         L"\r\n"
         L"Keys on this page:\r\n"
-        L"  F2, Space, S, N, P, J, K, E, R, C, W, X, B, V, L, A, D, Z, M\r\n"
+        L"  F2, Space, S, N, P, J, K, E, R, C, W, X, B, V, L, A, D, Z, M, Ctrl+I\r\n"
         L"  The next three pages explain each Sound Studio page." },
     { L"Sound Studio: how it works",
         L"SOUND STUDIO\r\n"
@@ -8029,6 +9456,59 @@ static const TutPage kTut[] = {
         L"\r\n"
         L"Keys on this page:\r\n"
         L"  X, B, V, L, A, D, Z, M: open these pages" },
+    { L"Instruments: piano, tabla, violin, flute, drum set, mridangam",
+        L"INSTRUMENTS (Audio menu > Instruments, or Ctrl+I)\r\n"
+        L"Play a piano, tabla, violin, flute, drum set or mridangam with the computer keyboard. The sound is made by the program itself. It is a window of its own, so you can play along with the music that is playing.\r\n"
+        L"\r\n"
+        L"IN THE WINDOW\r\n"
+        L"  - Instrument list: Piano, Tabla, Violin, Flute, Drum set, Mridangam. Use the Up and Down arrows, or press 1 to 6 at any time.\r\n"
+        L"  - Volume slider (Alt+V).\r\n"
+        L"  - A text box that lists the keys of the chosen instrument.\r\n"
+        L"  - Record (Alt+R or F9), Play back (Alt+B or F8) and Save recording (Alt+S or F7).\r\n"
+        L"  - Close (Alt+C) or Esc.\r\n"
+        L"\r\n"
+        L"PIANO, VIOLIN AND FLUTE USE THE SAME KEYS\r\n"
+        L"  - White keys: A S D F G H J K L ; are C D E F G A B C D E.\r\n"
+        L"  - Black keys: W E T Y U O P are C# D# F# G# A# C# D#.\r\n"
+        L"  - Z goes down one octave and X goes up one. The player says the octave number.\r\n"
+        L"  - Piano: the note rings on while you hold the key. When you let go, the damper stops it.\r\n"
+        L"  - Violin and flute: the note keeps sounding while you hold the key and fades out when you let go. The flute starts one octave higher.\r\n"
+        L"\r\n"
+        L"TABLA\r\n"
+        L"  - A Dha, S Dhin, D Na, F Tin, G Tun, H Te, J Ge, K Ke.\r\n"
+        L"  - The right-hand drum is in the right speaker and the bass drum in the left one.\r\n"
+        L"  - Dha is Na and Ge together. Dhin is Tin and Ge together. The black keys play nothing.\r\n"
+        L"  - Na, Tin and Tun ring with a bell-like tone. Te and Ke are short and dry. Ge, and the Ge in Dha and Dhin, bends up in pitch and comes back down, like the heel of the palm on the bass drum.\r\n"
+        L"\r\n"
+        L"DRUM SET\r\n"
+        L"  - A Kick, S Snare, D Closed hi-hat, F Open hi-hat.\r\n"
+        L"  - G High tom, H Mid tom, J Floor tom.\r\n"
+        L"  - K Crash cymbal, L Ride cymbal, ; Side stick.\r\n"
+        L"  - W Hand clap, E Cowbell, T Splash cymbal. Y, U, O and P play nothing.\r\n"
+        L"  - The drums and cymbals are spread from left to right like a real kit.\r\n"
+        L"\r\n"
+        L"MRIDANGAM\r\n"
+        L"  - The South Indian double-headed drum. The right head is tuned to D, the left head gives the bass.\r\n"
+        L"  - A Tha, S Thi, D Nam, F Din, G Ta, H Thom, J Dheem, K Chapu.\r\n"
+        L"  - Thom is the bass head, and its pitch rises. Dheem is the bass head and Din together. Chapu is a dead slap on the bass head.\r\n"
+        L"  - The right head is in the right speaker and the bass head in the left one. The black keys play nothing.\r\n"
+        L"\r\n"
+        L"RECORDING YOUR PLAYING\r\n"
+        L"  - F9 starts recording what you play. Press F9 again to stop. The player says how many seconds were recorded.\r\n"
+        L"  - F8 plays the recording back. Press F8 again to stop it. F7 saves it as a WAV file; a Save window asks where.\r\n"
+        L"  - If you close the window with an unsaved recording, the player asks if you want to save it. A recording can be 10 minutes long.\r\n"
+        L"\r\n"
+        L"STUDIO RECORDING WHILE YOU HEAR A SONG (Audio menu > Studio recording, or Ctrl+Shift+R)\r\n"
+        L"  - Put on headphones first, so the microphone does not pick up the song.\r\n"
+        L"  - Choose the microphone, then press F9. The song chosen in the main window plays from the beginning while your microphone is recorded. Open the Instruments window first and tick the box to record the instruments too.\r\n"
+        L"  - F9 again stops. Alt+L listens to the mix of the song and your recording. Alt+W saves the whole mix as a WAV file. Alt+O saves only your recording.\r\n"
+        L"  - Song volume, My recording volume and Timing set the mix. If your voice sounds early or late, type a timing such as -100 (earlier) or 100 (later) and listen again.\r\n"
+        L"  - With no songs in the list, only your microphone is recorded.\r\n"
+        L"\r\n"
+        L"Keys on this page:\r\n"
+        L"  Ctrl+I: open the window    1 to 6: choose the instrument\r\n"
+        L"  F9 / F8 / F7: record, play back, save    Ctrl+Shift+R: Studio recording\r\n"
+        L"  Z / X: octave down / up (piano, violin, flute)    Esc: close" },
     { L"Video menu: screen, speed and picture",
         L"SCREEN\r\n"
         L"  Full screen (F). Esc leaves full screen. Double-click the picture does the same as F.\r\n"
@@ -8209,6 +9689,13 @@ static const TutPage kTut[] = {
         L"REMEMBER\r\n"
         L"  Letter keys do not work while the focus is in the song list. Press Tab first." },
     { L"All shortcut keys (2): sound, video, subtitles",
+        L"INSTRUMENTS\r\n"
+        L"  Ctrl+I opens the Instruments window. In it: 1 to 6 choose piano, tabla, violin, flute, drum set or mridangam.\r\n"
+        L"  A S D F G H J K L ; white keys, W E T Y U O P black keys, Z / X octave down / up.\r\n"
+        L"  On the tabla: A Dha, S Dhin, D Na, F Tin, G Tun, H Te, J Ge, K Ke.\r\n"
+        L"  On the mridangam: A Tha, S Thi, D Nam, F Din, G Ta, H Thom, J Dheem, K Chapu.\r\n"
+        L"  On the drum set: A kick, S snare, D closed hat, F open hat, G H J toms, K crash, L ride.\r\n"
+        L"\r\n"
         L"SOUND STUDIO\r\n"
         L"  E equaliser, R reverb, C echo, W subwoofer, X special effects, B stereo options\r\n"
         L"  V virtualizer 3D, L bass boost, A amplifier, D speaker delay, Z surround, M sound mastering\r\n"
@@ -8253,6 +9740,9 @@ static const TutPage kTut[] = {
         L"\r\n"
         L"WINDOWS 11 BLOCKS THE PROGRAM\r\n"
         L"  Smart App Control may block an unsigned program. Allow it, or install with the installer.\r\n"
+        L"\r\n"
+        L"THE INSTRUMENTS WINDOW MAKES NO SOUND\r\n"
+        L"  Check that the Windows sound output works. The window plays through the same speakers as the music. Letter keys play notes there, so click or Tab into the window first if nothing happens.\r\n"
         L"\r\n"
         L"THAT IS EVERYTHING\r\n"
         L"  Open this guide again with Help > Show tutorial. Enjoy your music and videos." },
@@ -9069,6 +10559,8 @@ static LRESULT CALLBACK WndProc(HWND hw, UINT msg, WPARAM wp, LPARAM lp)
         case ID_ECHO: ShowStudio(2); break;
         case ID_SUBW: ShowStudio(3); break;
         case ID_FX: ShowStudio(4); break;
+        case ID_INSTR: ShowInstruments(); break;
+        case ID_RECSTUDIO: ShowRecStudio(); break;
         case ID_STEREO: ShowStudio(5); break;
         case ID_GP0: ShowStudio(6); break;
         case ID_GP1: ShowStudio(7); break;
@@ -9942,7 +11434,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev_, LPSTR cmd, int show)
     int argc, i;
     wchar_t **argv;
     ACCEL ac[] = {
-        { FCONTROL | FVIRTKEY, 'O', IDC_OPEN }
+        { FCONTROL | FVIRTKEY, 'O', IDC_OPEN },
+        { FCONTROL | FVIRTKEY, 'I', ID_INSTR },
+        { FCONTROL | FSHIFT | FVIRTKEY, 'R', ID_RECSTUDIO }
     };
     (void)hPrev_; (void)cmd;
 
@@ -10062,6 +11556,26 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev_, LPSTR cmd, int show)
     wc.lpszClassName = L"BKVidWin";
     if (!RegisterClassExW(&wc)) return 1;
 
+    /* instruments window class */
+    memset(&wc, 0, sizeof(wc));
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = InsProc;
+    wc.hInstance = hInst;
+    wc.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    wc.lpszClassName = L"BKInsWin";
+    if (!RegisterClassExW(&wc)) return 1;
+
+    /* studio recording window class */
+    memset(&wc, 0, sizeof(wc));
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = RecProc;
+    wc.hInstance = hInst;
+    wc.hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    wc.lpszClassName = L"BKRecWin";
+    if (!RegisterClassExW(&wc)) return 1;
+
     /* main window class */
     memset(&wc, 0, sizeof(wc));
     wc.cbSize = sizeof(wc);
@@ -10101,6 +11615,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev_, LPSTR cmd, int show)
         if (hOn && IsDialogMessageW(hOn, &msg)) continue;
         if (hYt && IsDialogMessageW(hYt, &msg)) continue;
         if (hVid && IsDialogMessageW(hVid, &msg)) continue;
+        if (hIns && InsKey(&msg)) continue;                 /* piano keys etc. first, so letters play notes */
+        if (hIns && IsDialogMessageW(hIns, &msg)) continue;
+        if (hRec && RecKey(&msg)) continue;                 /* F9 starts and stops the studio recording */
+        if (hRec && IsDialogMessageW(hRec, &msg)) continue;
         if (hTut && TutKey(&msg)) continue;
         if (hTut && IsDialogMessageW(hTut, &msg)) continue;
         if ((msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN || msg.message == WM_KEYUP || msg.message == WM_SYSKEYUP) &&

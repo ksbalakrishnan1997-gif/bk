@@ -1,4 +1,4 @@
-# BK Multimedia Player (Windows) 1.0.2
+# BK Multimedia Player (Windows) 1.0.4
 
 BK Multimedia Player is a fast, lightweight music and video player for Windows, written in plain C using Win32 and Media Foundation. It is the Windows edition of the Android app BK Multimedia Player and is designed first for blind and low-vision users. Every feature works from the keyboard, the menus open with Alt like a normal menu bar, and messages are spoken through NVDA or Narrator.
 
@@ -46,7 +46,10 @@ To give screen-reader users one accessible player with powerful sound controls, 
 - The main screen also has Tutorial and Check updates buttons (the same as Help > Show tutorial and Help > Check for updates)
 - F2 shows or hides the player controls while a video plays
 - Special effects (X) include Forest ambience: the song sounds as if it plays among the trees
-- A page-by-page tutorial (21 pages: every menu, window and shortcut key). It opens full size when the program starts, until you tick "Don't show this tutorial at startup", and any time from Help > Show tutorial
+- Instruments (Audio menu, Ctrl+I): play a piano, tabla, violin, flute, drum set or mridangam with the computer keyboard. A S D F G H J K L ; are the white keys, W E T Y U O P the black keys, 1 to 6 choose the instrument, Z and X change the octave. On the tabla: A Dha, S Dhin, D Na, F Tin, G Tun, H Te, J Ge, K Ke. On the mridangam: A Tha, S Thi, D Nam, F Din, G Ta, H Thom, J Dheem, K Chapu. On the drum set: A kick, S snare, D closed hat, F open hat, G H J toms, K crash, L ride, ; side stick, W clap, E cowbell, T splash
+- Recording: in the Instruments window, F9 records what you play, F8 plays it back and F7 saves it as a WAV file
+- Studio recording (Audio menu, Ctrl+Shift+R): wear headphones, press F9, and your microphone (and the instruments) are recorded while the song plays. Then listen to the mix, set the song volume, your volume and the timing, and save the whole mix or only your recording as WAV. Up to 10 minutes per recording
+- A page-by-page tutorial (22 pages: every menu, window and shortcut key). It opens full size when the program starts, until you tick "Don't show this tutorial at startup", and any time from Help > Show tutorial
 
 ## How to use
 1. Install BK Multimedia Player with the installer, or run BKPlayer.exe.
